@@ -2,8 +2,8 @@
 
 <p align="center">
     <a href="https://discord.com"><img src="https://img.shields.io/badge/Discord-242629?logo=discord" alt="Discord"/></a>
-    <a href="https://vencord.dev"><img src="https://img.shields.io/badge/Vencord-242629?logo=vencord" alt="Vencord"/></a>
-    <a href="https://sunbird.tools"><img src="https://img.shields.io/badge/Sunbird-242629?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTIwIj4KICA8c3R5bGU+cGF0aHtzdHJva2U6IzFhMWExZX1jaXJjbGV7ZmlsbDojZThhMzNkfUBtZWRpYSAocHJlZmVycy1jb2xvci1zY2hlbWU6ZGFyayl7cGF0aHtzdHJva2U6I2YyZjJmMH1jaXJjbGV7ZmlsbDojZjJiMDRlfX08L3N0eWxlPgogIDxjaXJjbGUgY3g9Ijc0IiBjeT0iMzIiIHI9IjE2Ii8+CiAgPHBhdGggZD0iTTEzIDc5IEMgMzMgNTMsIDUxIDUzLCA2MyA3MSBDIDc1IDUzLCA5MiA1MSwgMTA4IDYzIiBmaWxsPSJub25lIiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L3N2Zz4K" alt="Sunbird"/></a>
+    <a href="#vencord-automated-script"><img src="https://img.shields.io/github/downloads/caiostoduto/VideoGuardBypasser/vencord-index.ts?displayAssetName=false&logo=vencord&label=Downloads&labelColor=242629&color=242629" alt="Vencord downloads (since 19/12/2026)"/></a>
+    <a href="#sunbird-discord-phoenix"><img src="https://img.shields.io/github/downloads/caiostoduto/VideoGuardBypasser/video-guard-bypasser.js?displayAssetName=false&style=flat&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTIwIj4KICA8c3R5bGU+cGF0aHtzdHJva2U6IzFhMWExZX1jaXJjbGV7ZmlsbDojZThhMzNkfUBtZWRpYSAocHJlZmVycy1jb2xvci1zY2hlbWU6ZGFyayl7cGF0aHtzdHJva2U6I2YyZjJmMH1jaXJjbGV7ZmlsbDojZjJiMDRlfX08L3N0eWxlPgogIDxjaXJjbGUgY3g9Ijc0IiBjeT0iMzIiIHI9IjE2Ii8+CiAgPHBhdGggZD0iTTEzIDc5IEMgMzMgNTMsIDUxIDUzLCA2MyA3MSBDIDc1IDUzLCA5MiA1MSwgMTA4IDYzIiBmaWxsPSJub25lIiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L3N2Zz4K&label=Downloads&labelColor=242629&color=242629" alt="Sunbird downloads (since 19/12/2026)"/></a>
 </p>
 
 <p align="center"><strong>English</strong> · <a href="/docs/README.pt-BR.md">Português (Brasil)</a></p>
