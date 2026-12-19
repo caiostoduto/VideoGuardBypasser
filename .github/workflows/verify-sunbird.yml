@@ -16,14 +16,14 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: "26"
 
       - name: Type-check Sunbird plugin & scripts
         run: |
-          npx --yes -p typescript@5 tsc -p sunbird/tsconfig.json --noEmit
-          npx --yes -p typescript@5 tsc -p scripts/tsconfig.json --noEmit
+          npx --yes -p typescript@7 tsc -p sunbird/tsconfig.json --noEmit
+          npx --yes -p typescript@7 tsc -p scripts/tsconfig.json --noEmit
 
       - name: Syntax-check JS plugin, release packager & installers
         run: |
