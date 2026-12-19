@@ -7,33 +7,37 @@
 import { definePluginSettings } from "@api/Settings";
 import { Logger } from "@utils/Logger";
 import definePlugin, { OptionType } from "@utils/types";
-import { findStoreLazy } from "@webpack";
-import { LocaleStore, showToast, UserStore } from "@webpack/common";
+import { LocaleStore, showToast } from "@webpack/common";
 
 // ---------------------------------------------------------------------------
 // Constants & types
 // ---------------------------------------------------------------------------
 
-const VIDEO_GUARD_EXPERIMENT = "2026-08-video-guard";
-const DISABLED_VARIANT = "-1";
-
 const CIDR_PATTERN = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/;
 const PORT_RANGE_PATTERN = /^\s*(\d+)\s*-\s*(\d+)\s*$/;
 
 const VALID_PORTS: PortRange = { min: 1024, max: 65535 };
-const FALLBACK_PORTS: PortRange = { min: 10000, max: 20000 };
+const DEFAULT_SUBNETS = "190.98.192.0/18";
+const DEFAULT_PORT_RANGE = "10000-20000";
 
 interface PortRange { min: number; max: number; }
 interface AddressRange { first: number; count: number; }
-interface LocalizedMessage { en: string; ptBR: string; }
 
-interface ExperimentStore {
-    getServerAssignment(type: string, id: string, experiment: string): { variantId: string; };
-    createOverride(experiment: string, variant: string): void;
-    // ...
-}
+const DEFAULT_LOCALE = "en";
 
-const ExperimentStore: ExperimentStore = findStoreLazy("ApexExperimentStore");
+const TRANSLATIONS = {
+    en: {
+        invalidSubnets: `No valid IPv4 CIDR subnets configured. Check the Subnets setting (default: ${DEFAULT_SUBNETS}).`,
+        invalidPortRange: `Invalid port range. Use min-max with both ports from 1024 to 65535 (default: ${DEFAULT_PORT_RANGE}).`
+    },
+    "pt-BR": {
+        invalidSubnets: `Nenhuma sub-rede IPv4 CIDR válida configurada. Verifique a opção Subnets (padrão: ${DEFAULT_SUBNETS}).`,
+        invalidPortRange: `Intervalo de portas inválido. Use mínimo-máximo com ambas entre 1024 e 65535 (padrão: ${DEFAULT_PORT_RANGE}).`
+    }
+} as const;
+
+type Locale = keyof typeof TRANSLATIONS;
+type TranslationKey = keyof typeof TRANSLATIONS[typeof DEFAULT_LOCALE];
 
 const logger = new Logger("VideoGuardBypasser", "#f5afcb");
 
@@ -43,51 +47,51 @@ const logger = new Logger("VideoGuardBypasser", "#f5afcb");
 
 const settings = definePluginSettings({
     subnets: {
-        description: "IPv4 subnets in CIDR notation, separated by spaces.",
+        description: `IPv4 subnets in CIDR notation, separated by spaces (default: ${DEFAULT_SUBNETS}).`,
         type: OptionType.STRING,
-        default: "190.98.192.0/18"
+        placeholder: DEFAULT_SUBNETS,
+        default: DEFAULT_SUBNETS
     },
     portRange: {
-        description: "Inclusive port range in min-max format (1024-65535)",
+        description: `Inclusive port range in min-max format, 1024-65535 (default: ${DEFAULT_PORT_RANGE}).`,
         type: OptionType.STRING,
-        default: "10000-20000"
+        placeholder: DEFAULT_PORT_RANGE,
+        default: DEFAULT_PORT_RANGE
     }
 });
 
 // ---------------------------------------------------------------------------
-// Config error reporting (each distinct bad value is toasted only once)
+// Localization & config error reporting
 // ---------------------------------------------------------------------------
 
+function resolveLocale(raw?: string): Locale {
+    if (!raw) return DEFAULT_LOCALE;
+    const normalized = raw.replace("_", "-").toLowerCase();
+    const locales = Object.keys(TRANSLATIONS) as Locale[];
+
+    const exact = locales.find(locale => locale.toLowerCase() === normalized);
+    if (exact) return exact;
+
+    const language = normalized.split("-")[0];
+    return locales.find(locale => locale.toLowerCase().split("-")[0] === language) ?? DEFAULT_LOCALE;
+}
+
+function t(key: TranslationKey): string {
+    return TRANSLATIONS[resolveLocale(LocaleStore.locale)][key];
+}
+
+// Each distinct bad value is toasted only once.
 const lastReportedValue = new Map<string, string>();
 
-function reportConfigError(setting: string, value: string, message: LocalizedMessage): void {
+function reportConfigError(setting: string, value: string, key: TranslationKey): void {
     if (lastReportedValue.get(setting) === value) return;
     lastReportedValue.set(setting, value);
 
-    const isPortuguese = LocaleStore.locale.toLowerCase().startsWith("pt");
-    showToast({ text: isPortuguese ? message.ptBR : message.en, variant: "critical" });
+    showToast({ text: t(key), variant: "critical" });
 }
 
 function clearConfigError(setting: string): void {
     lastReportedValue.delete(setting);
-}
-
-// ---------------------------------------------------------------------------
-// Experiment gate
-// ---------------------------------------------------------------------------
-
-/**
- * Sets the Video Guard experiment to the disabled variant for the current user,
- * if it isn't already. This client-side gate can prevent the screenshare UI from starting.
- */
-function disableVideoGuardExperiment(): void {
-    const user = UserStore.getCurrentUser();
-    if (!user) return;
-
-    const { variantId } = ExperimentStore.getServerAssignment("user", user.id, VIDEO_GUARD_EXPERIMENT);
-    if (variantId !== DISABLED_VARIANT) {
-        ExperimentStore.createOverride(VIDEO_GUARD_EXPERIMENT, DISABLED_VARIANT);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -135,10 +139,17 @@ function parseCidr(cidr: string): AddressRange | null {
  * @returns The address, or undefined if no valid subnet was provided.
  */
 function randomIpFromSubnets(subnets: string): string | undefined {
-    const ranges = subnets
-        .split(/\s+/)
-        .map(parseCidr)
-        .filter((range): range is AddressRange => range !== null);
+    const tokens = subnets.trim().split(/\s+/).filter(Boolean);
+    const ranges: AddressRange[] = [];
+
+    for (const token of tokens) {
+        const range = parseCidr(token);
+        if (range) {
+            ranges.push(range);
+        } else {
+            logger.warn("Ignoring invalid IPv4 CIDR subnet:", token);
+        }
+    }
 
     const totalAddresses = ranges.reduce((sum, range) => sum + range.count, 0);
     if (!totalAddresses) return undefined;
@@ -170,23 +181,6 @@ function parsePortRange(input: string): PortRange | null {
     return { min: Math.min(first, second), max: Math.max(first, second) };
 }
 
-/** Returns the configured port range, falling back to the default (with a toast) if invalid. */
-function resolvePortRange(input: string): PortRange {
-    const range = parsePortRange(input);
-
-    if (range) {
-        clearConfigError("portRange");
-        return range;
-    }
-
-    reportConfigError("portRange", input, {
-        en: "Invalid port range. Use min-max with both ports from 1024 to 65535; using 10000-20000.",
-        ptBR: "Intervalo de portas inválido. Use mínimo-máximo com ambas entre 1024 e 65535; usando 10000-20000."
-    });
-    logger.error("Failed to resolve port range", input);
-    return FALLBACK_PORTS;
-}
-
 // ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
@@ -199,6 +193,15 @@ export default definePlugin({
     settings,
 
     patches: [
+        // Force every variation of the 2026-08-video-guard experiment to keep videoEnabled: true
+        // purely in memory (nothing persisted, automatically reverted when disabled/uninstalled).
+        {
+            find: 'name:"2026-08-video-guard"',
+            replacement: {
+                match: /videoEnabled:(?:!1|false)/g,
+                replace: "videoEnabled:!0"
+            }
+        },
         {
             find: "Connect called with already existing websocket",
             replacement: [
@@ -211,8 +214,11 @@ export default definePlugin({
     ],
 
     start() {
-        disableVideoGuardExperiment();
         logger.info("Started");
+    },
+
+    stop() {
+        lastReportedValue.clear();
     },
 
     /**
@@ -223,25 +229,30 @@ export default definePlugin({
      * @param data The connection data
      * @returns The updated connection data
      */
-    onSelectProtocol(_sock: unknown, protocol: string, data: object) {
+    onSelectProtocol(_sock: unknown, protocol: string, data: Record<string, unknown>) {
         logger.debug("onSelectProtocol (before): ", protocol, data);
         if (protocol !== "udp") return data;
 
         const address = randomIpFromSubnets(settings.store.subnets);
         if (!address) {
-            reportConfigError("subnets", settings.store.subnets, {
-                en: "No valid IPv4 CIDR subnets configured. Check the Subnets setting.",
-                ptBR: "Nenhuma sub-rede IPv4 CIDR válida configurada. Verifique a opção Subnets."
-            });
+            reportConfigError("subnets", settings.store.subnets, "invalidSubnets");
             logger.error("Failed to select random IP from subnets", settings.store.subnets);
             return data;
         }
         clearConfigError("subnets");
 
-        const { min, max } = resolvePortRange(settings.store.portRange);
-        const port = randomInt(min, max);
+        const portRange = parsePortRange(settings.store.portRange);
+        if (!portRange) {
+            reportConfigError("portRange", settings.store.portRange, "invalidPortRange");
+            logger.error("Failed to resolve port range", settings.store.portRange);
+            return data;
+        }
+        clearConfigError("portRange");
 
-        logger.debug("onSelectProtocol (after): ", data);
-        return { ...data, address, port };
+        const port = randomInt(portRange.min, portRange.max);
+        const updated = { ...data, address, port };
+
+        logger.debug("onSelectProtocol (after): ", updated);
+        return updated;
     }
 });
