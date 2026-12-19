@@ -3,57 +3,61 @@
 <p align="center">
     <a href="https://discord.com"><img src="https://img.shields.io/badge/Discord-242629?logo=discord" alt="Discord"/></a>
     <a href="https://vencord.dev"><img src="https://img.shields.io/badge/Vencord-242629?logo=vencord" alt="Vencord"/></a>
+    <a href="https://sunbird.tools"><img src="https://img.shields.io/badge/Sunbird-242629?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTIwIj4KICA8c3R5bGU+cGF0aHtzdHJva2U6IzFhMWExZX1jaXJjbGV7ZmlsbDojZThhMzNkfUBtZWRpYSAocHJlZmVycy1jb2xvci1zY2hlbWU6ZGFyayl7cGF0aHtzdHJva2U6I2YyZjJmMH1jaXJjbGV7ZmlsbDojZjJiMDRlfX08L3N0eWxlPgogIDxjaXJjbGUgY3g9Ijc0IiBjeT0iMzIiIHI9IjE2Ii8+CiAgPHBhdGggZD0iTTEzIDc5IEMgMzMgNTMsIDUxIDUzLCA2MyA3MSBDIDc1IDUzLCA5MiA1MSwgMTA4IDYzIiBmaWxsPSJub25lIiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L3N2Zz4K" alt="Sunbird"/></a>
 </p>
 
 <p align="center"><strong>English</strong> · <a href="/docs/README.pt-BR.md">Português (Brasil)</a></p>
 
-This plugin allows Discord users in Brazil to restore Go Live and video chat features<sup>[∗](https://discord.com/blog/a-letter-to-the-discord-community-in-brazil)</sup>. It does so by exploiting a small vulnerability in Discord's implementation of location-based restriction policies.
+This repository lets Discord users in Brazil restore **Go Live** and **video chat** features<sup>[∗](https://discord.com/blog/a-letter-to-the-discord-community-in-brazil)</sup>, with support for both [Vencord](https://vencord.dev/) (Discord Desktop) and [Sunbird](https://sunbird.tools/) (Discord Phoenix). It does so by exploiting a vulnerability in Discord's location-based restriction policies.
 
 > [!NOTE]
 > This repository is intended purely for educational purposes.
 
-<p align="center"><a href="#how-it-works-technical">How it works (technical)</a> · <a href="#installation-vencord">Installation</a> · <a href="#settings">Settings</a></p>
+<p align="center"><a href="#how-it-works">How it works</a> · <a href="#installation">Installation</a> · <a href="#settings">Settings</a></p>
 
-## How it works (technical)
+## Compatibility
 
-This repository contains a [Vencord](https://vencord.dev/) plugin (a Discord client modification) that changes some client behavior ([Discord Desktop](https://discord.com/download), [Vesktop](https://vesktop.dev/), or [Browser](https://discord.com/app)) to get around the imposed restrictions. The restriction consists of two parts:
+| Client | Mod | Support | Details |
+| --- | --- | --- | --- |
+| [Discord Desktop](https://discord.com/download) (Electron) | [Vencord](https://vencord.dev/) | Full | [Vencord documentation](/vencord/docs/README.en.md) |
+| Discord Phoenix (native) | [Sunbird](https://sunbird.tools/) | Full *(all 6 desktop targets verified)* | [Sunbird documentation](/sunbird/docs/README.en.md) |
+| [Vesktop](https://vesktop.dev/) / [Browser](https://discord.com/app) | [Vencord](https://vencord.dev/) | Partial *(see [issue #1](https://github.com/caiostoduto/VideoGuardBypasser/issues/1))* | [Vencord documentation](/vencord/docs/README.en.md) |
+
+## How it works
+
+The restriction imposed by Discord consists of two independent layers:
 
 ### Client-side
 
-This is the code that runs on your computer and handles interaction between the user and the server. Since it runs locally, it is easy to modify. For this reason, many user-created modifications add new features to the client, as Vencord itself does.
-
-The restriction imposed by Discord in its client is a simple hidden "flag" (`2026-08-video-guard`<sup>[∗](https://github.com/EduardoVasconceloss/StreamFix/blob/4ab98977fa15e6c841106ef40b89c5034938a02d/streamFix/tunnel/trava.ts#L24)</sup>) that determines how Discord behaves based on its value. The value is set when the application starts, based on your IP address. If the flag's value is `-1`, Discord behaves as if the restriction does not apply to you, and its interface remains unblocked. If the value is different, the interface visually disables the buttons for turning on your camera and sharing your screen, and also hides other people's screen shares.
-
-To get around this, the plugin simply forces the flag's value to `-1`, removing the visual block implemented in a way that cannot be traced<sup>[∗](https://github.com/caiostoduto/VideoGuardBypasser/blob/90ddcd6b4798dc61a136e789bb6d8c4dfb911cca/vencord/index.ts#L27)</sup>.
+When the client starts, Discord evaluates an experiment flag (`2026-08-video-guard`<sup>[∗](https://github.com/EduardoVasconceloss/StreamFix/blob/4ab98977fa15e6c841106ef40b89c5034938a02d/streamFix/tunnel/trava.ts#L24)</sup>) based on your location. When active, the UI disables the camera and screen-share buttons and hides other people's streams. Because this code runs locally, the plugin disables this UI gate on the client.
 
 ### Server-side
 
-This refers to Discord's servers, and obviously it is not possible to modify the code running on them.
+When you join a voice call or watch a stream on Discord Desktop, the client opens a secure WebSocket to the media server (`*.discord.media`), discovers its public IPv4 address via UDP IP Discovery, and sends that IP and port to the server in the `SELECT_PROTOCOL` frame (opcode `1`). The media server uses this client-reported address to infer your location and enforce video restrictions.
 
-When you join a call (or click to watch a screen share) in Discord, your client (the application) exchanges messages over WebSocket Secure with the media server you want to connect to (`*.discord.media`), requesting a WebRTC connection (the calling protocol used by Discord) with the other peers. While the client and server exchange these messages, the client establishes a connection with Interactive Connectivity Establishment (ICE), which returns the client's public IPv4 address. Finally, the client sends this IP address to the media server in the message exchange (only in Discord Desktop). The server receives the address, infers your location from it, and, if necessary, applies its location-based restriction policies to prevent you from viewing other people's streams or other people from viewing your stream.
+This is a classic input-validation flaw ([CWE-20](https://cwe.mitre.org/data/definitions/20.html)): the server trusts client-supplied data without verifying it. The plugin intercepts outgoing `SELECT_PROTOCOL` payloads (`udp`) and replaces the IPv4 address and port with random values from non-restricted ranges.
 
-This system has a well-known vulnerability<sup>[∗](https://cwe.mitre.org/data/definitions/20.html)</sup>: data sent by the client should never be trusted without validation. As described in the previous [Client-side](#client-side) section, users can modify client behavior, including its communication with the server.
+> [!TIP]
+> For client-specific interception internals, manual installation, and building from source, see the [Vencord documentation](/vencord/docs/README.en.md) or the [Sunbird documentation](/sunbird/docs/README.en.md).
 
-To get around the restriction applied by the media server, the plugin intercepts the message the client sends with its IP address and changes its contents to include a different address that is not subject to the restriction<sup>[∗](https://github.com/caiostoduto/VideoGuardBypasser/blob/90ddcd6b4798dc61a136e789bb6d8c4dfb911cca/vencord/index.ts#L117)</sup>, because the server does not validate it correctly.
-
-## Installation (Vencord)
+## Installation
 
 > [!WARNING]
 > Using this plugin may violate [Discord's Terms of Service](https://discord.com/terms). Use it at your own risk.
 
-### Automated script
+### Vencord (automated script)
 
-Because of Vencord's architecture, installing a custom plugin is not straightforward. To simplify the process, an interactive script was created to automate all the steps.
+Because Vencord _userplugins_ must be compiled as part of Vencord's source tree, an interactive script automates the entire process using assets from the latest [GitHub Release](https://github.com/caiostoduto/VideoGuardBypasser/releases/latest) (with SHA-256 verification).
 
 <details closed>
 <summary>What the script does</summary>
 
-1. Checks whether the prerequisites are installed
-2. (Windows) Installs `git` via `winget` if it is not already installed
-3. Installs Node.js and pnpm locally if needed (if not installed or outdated)
-4. Downloads the plugin
+1. Checks prerequisites (`git` and `curl`/`wget`)
+2. (Windows) Installs `git` via `winget` if missing
+3. Installs Node.js LTS and pnpm locally if missing or outdated
+4. Downloads the plugin from the latest Release and verifies its SHA-256
 5. Builds Vencord with the plugin
-6. (Discord Desktop) Inject Vencord into Discord
+6. (Discord Desktop) Injects Vencord into Discord
 </details>
 
 #### Windows (PowerShell)
@@ -61,62 +65,59 @@ Because of Vencord's architecture, installing a custom plugin is not straightfor
 Open a PowerShell window and run:
 
 ```powershell
-irm https://raw.githubusercontent.com/caiostoduto/VideoGuardBypasser/main/install.ps1 | iex
+irm https://github.com/caiostoduto/VideoGuardBypasser/releases/latest/download/install.ps1 | iex
 ```
 
-After installation, restart Discord. If you installed it in Discord Desktop, you might need to run the command again after a Discord update<sup>[∗](https://www.reddit.com/r/VencordHelp/comments/1w44ddj/issues_after_every_discord_update/)</sup>.
-
 <details closed>
-<summary>To specify the Vencord installation location</summary>
+<summary>Specify the Vencord installation directory</summary>
 
 ```powershell
-$installer = irm 'https://raw.githubusercontent.com/caiostoduto/VideoGuardBypasser/main/install.ps1'
+$installer = irm 'https://github.com/caiostoduto/VideoGuardBypasser/releases/latest/download/install.ps1'
 & ([scriptblock]::Create($installer)) -VencordDir "$HOME\Vencord"
 ```
 </details>
 
-#### Linux/MacOS
+#### Linux / macOS
 
-Prerequisites: `git` and `curl` or `wget`
+Prerequisites: `git` and `curl` or `wget`.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/caiostoduto/VideoGuardBypasser/main/install.sh | bash
+curl -fsSL https://github.com/caiostoduto/VideoGuardBypasser/releases/latest/download/install.sh | bash
 ```
 
-After installation, restart Discord. If you installed it in Discord Desktop, you might need to run the command again after a Discord update<sup>[∗](https://www.reddit.com/r/VencordHelp/comments/1w44ddj/issues_after_every_discord_update/)</sup>.
-
 <details closed>
-<summary>To specify the Vencord installation location</summary>
+<summary>Specify the Vencord installation directory</summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/caiostoduto/VideoGuardBypasser/main/install.sh \
+curl -fsSL https://github.com/caiostoduto/VideoGuardBypasser/releases/latest/download/install.sh \
   | bash -s -- --vencord-dir "$HOME/Vencord"
 ```
 </details>
 
-### Manual
+After installation, restart Discord. On Discord Desktop, you may need to run the command again after a Discord update<sup>[∗](https://www.reddit.com/r/VencordHelp/comments/1w44ddj/issues_after_every_discord_update/)</sup>. For manual installation, see the [Vencord documentation](/vencord/docs/README.en.md).
 
-This is a [Vencord](https://vencord.dev) _userplugin_ and must be built as part of a checkout of its source code. Before proceeding, I recommend reading at least the [Building Vencord](https://docs.vencord.dev/installing/#building-vencord) guide.
+---
 
-```sh
-# Building Vencord (https://docs.vencord.dev/installing/#building-vencord)
-git clone https://github.com/Vendicated/Vencord
-cd Vencord
-pnpm install --frozen-lockfile
+### Sunbird (Discord Phoenix)
 
-# Custom Plugins (https://docs.vencord.dev/installing/custom-plugins/)
-mkdir -p src/userplugins/videoGuardBypasser
-curl https://raw.githubusercontent.com/caiostoduto/VideoGuardBypasser/main/vencord/index.ts -o src/userplugins/videoGuardBypasser/index.ts
+Sunbird natively supports GitHub Release plugin repositories (including automatic updates):
 
-pnpm build # or pnpm buildWeb
-pnpm inject # Discord Desktop only
-```
+1. In Discord Phoenix (with [Sunbird](https://sunbird.tools/) installed), open **Settings → Sunbird → Plugins → Repositories**.
+2. Add the repository:
+   ```
+   caiostoduto/VideoGuardBypasser
+   ```
+3. Find **video-guard-bypasser** in the catalog and click **Install**.
+4. Accept Sunbird's native-code permission prompt when asked — Sunbird automatically downloads, SHA-256 verifies, and caches the native library for your OS/CPU.
+5. If you enabled the plugin mid-session and Go Live / camera is still blocked, restart Discord Phoenix once so the `2026-08-video-guard` experiment interception runs on startup.
 
-After installation, restart Discord. If you installed it in Discord Desktop, you might need to run the command again after a Discord update<sup>[∗](https://www.reddit.com/r/VencordHelp/comments/1w44ddj/issues_after_every_discord_update/)</sup>.
+For building from source, local testing without HTTPS hosting, and Rust native library internals, see the [Sunbird documentation](/sunbird/docs/README.en.md).
 
 ## Settings
 
 | Setting | Default value | Description |
 | --- | --- | --- |
 | **Subnets** | `190.98.192.0/18` | IPv4 ranges in CIDR notation, separated by spaces. |
-| **Port range** | `10000-20000` | Inclusive range in `minimum-maximum` format; both ports must be between 1024 and 65535. |
+| **Port range** | `10000-20000` | Inclusive range in `min-max` format; both ports must be between `1024` and `65535`. |
+
+If either setting is invalid, the plugin shows an error toast and skips rewriting the address/port until fixed (no silent fallback). The Sunbird plugin includes additional settings (CPU architecture, custom native URL/SHA-256, and a hook status button) documented in the [Sunbird documentation](/sunbird/docs/README.en.md#settings).
