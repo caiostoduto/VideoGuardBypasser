@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { showNotification } from "@api/Notifications";
 import { definePluginSettings } from "@api/Settings";
 import { Logger } from "@utils/Logger";
 import definePlugin, { OptionType } from "@utils/types";
-import { LocaleStore, showToast } from "@webpack/common";
+import { LocaleStore } from "@webpack/common";
 
 // ---------------------------------------------------------------------------
 // Constants & types
@@ -80,14 +81,19 @@ function t(key: TranslationKey): string {
     return TRANSLATIONS[resolveLocale(LocaleStore.locale)][key];
 }
 
-// Each distinct bad value is toasted only once.
+// Each distinct bad value triggers a notification only once.
 const lastReportedValue = new Map<string, string>();
 
 function reportConfigError(setting: string, value: string, key: TranslationKey): void {
     if (lastReportedValue.get(setting) === value) return;
     lastReportedValue.set(setting, value);
 
-    showToast({ text: t(key), variant: "critical" });
+    showNotification({
+        title: "VideoGuardBypasser",
+        body: t(key),
+        color: "var(--status-danger)",
+        noPersist: true
+    });
 }
 
 function clearConfigError(setting: string): void {

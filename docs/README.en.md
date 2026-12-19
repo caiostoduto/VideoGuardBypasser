@@ -120,4 +120,4 @@ For building from source, local testing without HTTPS hosting, and Rust native l
 | **Subnets** | `190.98.192.0/18` | IPv4 ranges in CIDR notation, separated by spaces. |
 | **Port range** | `10000-20000` | Inclusive range in `min-max` format; both ports must be between `1024` and `65535`. |
 
-If either setting is invalid, the plugin shows an error toast and skips rewriting the address/port until fixed (no silent fallback). The Sunbird plugin includes additional settings (CPU architecture, custom native URL/SHA-256, and a hook status button) documented in the [Sunbird documentation](/sunbird/docs/README.en.md#settings).
+If either setting is invalid, the plugin shows an error notice and skips rewriting the address/port until fixed (no silent fallback). The Sunbird plugin includes additional settings (CPU architecture, custom native URL/SHA-256, and a hook status button) documented in the [Sunbird documentation](/sunbird/docs/README.en.md#settings).

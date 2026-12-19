@@ -16,7 +16,7 @@ O plugin utiliza dois `patches` de webpack em memória do Vencord:
 
 ### 1. Lado cliente (`2026-08-video-guard`)
 
-Em vez de gravar overrides persistentes no `ApexExperimentStore`, o plugin aplica um patch em memória diretamente no módulo webpack que define o experimento `name:"2026-08-video-guard"`, reescrevendo `videoEnabled:!1` para `videoEnabled:!0` em todas as variações ([vencord/index.ts](/vencord/index.ts#L198-L204)):
+Em vez de gravar overrides persistentes no `ApexExperimentStore`, o plugin aplica um patch em memória diretamente no módulo webpack que define o experimento `name:"2026-08-video-guard"`, reescrevendo `videoEnabled:!1` para `videoEnabled:!0` em todas as variações ([vencord/index.ts](/vencord/index.ts#L204-L210)):
 
 - Nada é persistido no armazenamento local do Discord.
 - Ao desativar ou desinstalar o plugin (e reiniciar o Discord), o comportamento original volta automaticamente.
@@ -24,10 +24,10 @@ Em vez de gravar overrides persistentes no `ApexExperimentStore`, o plugin aplic
 
 ### 2. Lado servidor (`selectProtocol`)
 
-O segundo patch intercepta o método `selectProtocol` no módulo do WebSocket de voz ([vencord/index.ts](/vencord/index.ts#L205-L213)) e delega para `onSelectProtocol` ([vencord/index.ts](/vencord/index.ts#L232-L257)):
+O segundo patch intercepta o método `selectProtocol` no módulo do WebSocket de voz ([vencord/index.ts](/vencord/index.ts#L211-L219)) e delega para `onSelectProtocol` ([vencord/index.ts](/vencord/index.ts#L238-L263)):
 
 - Quando `protocol === "udp"`, seleciona um IPv4 aleatório de forma uniforme entre todas as sub-redes CIDR configuradas em **Subnets** (excluindo endereço de rede e broadcast para prefixos `≤ /30`) e uma porta aleatória dentro de **Port range**.
-- Caso **Subnets** ou **Port range** seja inválido, exibe um toast de erro (uma vez por valor inválido distinto) e retorna `data` sem alterações, sem usar fallback silencioso.
+- Caso **Subnets** ou **Port range** seja inválido, exibe uma notificação de erro (uma vez por valor inválido distinto) e retorna `data` sem alterações, sem usar fallback silencioso.
 
 > [!NOTE]
 > **Vesktop e Navegador**: no Web/Vesktop, o cliente negocia WebRTC via ICE/SDP em vez de enviar `protocol: "udp"` com IP/porta no `selectProtocol`. Consulte a [issue #1](https://github.com/caiostoduto/VideoGuardBypasser/issues/1) para detalhes de compatibilidade.

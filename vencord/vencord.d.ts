@@ -1,6 +1,21 @@
 // Minimal ambient Vencord API declarations for standalone editor / tsc checking.
 // When built inside Vencord (CI / installer), only `index.ts` is copied and Vencord's own types apply.
 
+declare module "@api/Notifications" {
+    export interface NotificationData {
+        title: string;
+        body: string;
+        color?: string;
+        permanent?: boolean;
+        noPersist?: boolean;
+        dismissOnClick?: boolean;
+        onClick?(): void;
+        onClose?(): void;
+    }
+
+    export function showNotification(data: NotificationData): Promise<void>;
+}
+
 declare module "@api/Settings" {
     import type { OptionType } from "@utils/types";
 
@@ -71,9 +86,4 @@ declare module "@webpack/common" {
     export const LocaleStore: {
         readonly locale: string;
     };
-
-    export function showToast(options: {
-        text: string;
-        variant?: "default" | "success" | "critical" | "warning";
-    }): void;
 }

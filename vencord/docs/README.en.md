@@ -16,7 +16,7 @@ The plugin uses two in-memory Vencord webpack `patches`:
 
 ### 1. Client-side (`2026-08-video-guard`)
 
-Instead of writing persistent overrides into `ApexExperimentStore`, the plugin patches the webpack module defining `name:"2026-08-video-guard"` directly in memory, rewriting `videoEnabled:!1` to `videoEnabled:!0` across all variations ([vencord/index.ts](/vencord/index.ts#L198-L204)):
+Instead of writing persistent overrides into `ApexExperimentStore`, the plugin patches the webpack module defining `name:"2026-08-video-guard"` directly in memory, rewriting `videoEnabled:!1` to `videoEnabled:!0` across all variations ([vencord/index.ts](/vencord/index.ts#L204-L210)):
 
 - Nothing is persisted to Discord's local storage.
 - Disabling or uninstalling the plugin (and restarting Discord) cleanly restores original behavior.
@@ -24,10 +24,10 @@ Instead of writing persistent overrides into `ApexExperimentStore`, the plugin p
 
 ### 2. Server-side (`selectProtocol`)
 
-The second patch hooks `selectProtocol` inside Discord's voice WebSocket module ([vencord/index.ts](/vencord/index.ts#L205-L213)) and delegates to `onSelectProtocol` ([vencord/index.ts](/vencord/index.ts#L232-L257)):
+The second patch hooks `selectProtocol` inside Discord's voice WebSocket module ([vencord/index.ts](/vencord/index.ts#L211-L219)) and delegates to `onSelectProtocol` ([vencord/index.ts](/vencord/index.ts#L238-L263)):
 
 - When `protocol === "udp"`, picks a uniformly random IPv4 address across all configured CIDR **Subnets** (excluding network and broadcast addresses for prefixes `≤ /30`) and a random port within **Port range**.
-- If **Subnets** or **Port range** is invalid, displays an error toast (deduplicated per distinct bad value) and returns `data` unmodified with no silent fallback.
+- If **Subnets** or **Port range** is invalid, displays an error notification (deduplicated per distinct bad value) and returns `data` unmodified with no silent fallback.
 
 > [!NOTE]
 > **Vesktop & Browser**: Web/Vesktop clients negotiate WebRTC over ICE/SDP rather than sending `protocol: "udp"` with a client-reported IP/port in `selectProtocol`. See [issue #1](https://github.com/caiostoduto/VideoGuardBypasser/issues/1) for compatibility notes.
