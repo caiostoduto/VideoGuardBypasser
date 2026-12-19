@@ -78,9 +78,9 @@ ask_yn() {
 #   SPIN_CLEAR=1           erase the line on success (caller prints its own result)
 #   SPIN_DONE_EN/PT="..."  message shown on the ✔ line instead of the progress text
 spin_run() {
-    local msg done frames i=0 pid rc
+    local msg done_msg frames i=0 pid rc
     msg="$(L "$1" "$2")"; shift 2
-    done="$msg"; [ -n "$SPIN_DONE_EN" ] && done="$(L "$SPIN_DONE_EN" "$SPIN_DONE_PT")"
+    done_msg="$msg"; [ -n "$SPIN_DONE_EN" ] && done_msg="$(L "$SPIN_DONE_EN" "$SPIN_DONE_PT")"
     frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
     : > "$LOG"
     "$@" >>"$LOG" 2>&1 </dev/null &
@@ -99,7 +99,7 @@ spin_run() {
         if [ -n "$SPIN_CLEAR" ]; then
             if [ -t 1 ]; then printf "\r\033[K"; fi
         else
-            printf "\r\033[K  %s✔%s %s\n" "$GREEN" "$RESET" "$done"
+            printf "\r\033[K  %s✔%s %s\n" "$GREEN" "$RESET" "$done_msg"
         fi
     else
         printf "\r\033[K  %s✖%s %s\n" "$RED" "$RESET" "$msg"

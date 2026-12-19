@@ -105,7 +105,7 @@ install_node() {
 }
 
 install_pnpm() {
-    local ver="$1" spec="pnpm@$1"
+    local spec="pnpm@$1"
     if ! ask_yn "Download $spec with npm (about 10 MB installed)?" \
                 "Baixar $spec com npm (cerca de 10 MB instalado)?" Y; then
         cancelled "pnpm download cancelled." "Download do pnpm cancelado."

@@ -39,7 +39,7 @@ jobs:
 
       - name: Type check
         working-directory: vencord
-        run: pnpm testTsc
+        run: pnpm test:ts
 
       - name: Build
         working-directory: vencord
