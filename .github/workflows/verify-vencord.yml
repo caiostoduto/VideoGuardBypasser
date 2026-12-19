@@ -1,4 +1,4 @@
-name: Verify plugin builds
+name: Verify Vencord builds
 
 on:
   push:
@@ -12,10 +12,10 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout plugin
+      - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          path: plugin
+          path: repo
 
       - name: Checkout Vencord (latest release tag)
         uses: actions/checkout@v7
@@ -27,7 +27,7 @@ jobs:
       - name: Add plugin to userplugins
         run: |
           mkdir -p "vencord/src/userplugins/videoGuardBypasser"
-          rsync -a "plugin/plugin/" "vencord/src/userplugins/videoGuardBypasser"
+          cp "repo/vencord/index.ts" "vencord/src/userplugins/videoGuardBypasser/index.ts"
 
       # pnpm version is read from the "packageManager" field in Vencord's package.json
       - name: Setup pnpm

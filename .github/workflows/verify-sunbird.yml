@@ -1,0 +1,55 @@
+name: Verify Sunbird plugin
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-sunbird:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Type-check Sunbird plugin & scripts
+        run: |
+          npx --yes -p typescript@5 tsc -p sunbird/tsconfig.json --noEmit
+          npx --yes -p typescript@5 tsc -p scripts/tsconfig.json --noEmit
+
+      - name: Syntax-check JS plugin, release packager & installers
+        run: |
+          node scripts/build-release.ts --tag v0.0.0-ci --out /tmp/vgb-ci
+          bash -n /tmp/vgb-ci/install.sh
+          shellcheck -s bash -S warning /tmp/vgb-ci/install.sh
+          pwsh -NoProfile -Command '
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile("/tmp/vgb-ci/install.ps1", [ref]$null, [ref]$errors)
+            if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+          '
+          node --check /tmp/vgb-ci/video-guard-bypasser.js
+          (cd /tmp/vgb-ci && sha256sum -c SHA256SUMS.txt)
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sunbird/native
+
+      - name: Run native library tests
+        run: cargo test --manifest-path sunbird/native/Cargo.toml
+
+      - name: Build native cdylib & offline check binary
+        run: |
+          cargo build --manifest-path sunbird/native/Cargo.toml
+          cargo check --manifest-path sunbird/native/Cargo.toml --features offline --bins
