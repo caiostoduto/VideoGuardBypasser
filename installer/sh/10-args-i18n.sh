@@ -1,8 +1,10 @@
 # ── Language & CLI arguments ──────────────────────────────────────────────────
 LANG_CODE=""
 VENCORD_DIR=""
+SHOW_HELP=0
 while [ $# -gt 0 ]; do
     case "$1" in
+        -h|--help) SHOW_HELP=1; shift ;;
         --lang) LANG_CODE="$2"; shift 2 ;;
         --lang=*) LANG_CODE="${1#*=}"; shift ;;
         --vencord-dir) VENCORD_DIR="$2"; shift 2 ;;

@@ -16,10 +16,15 @@ function Invoke-Fetch([string]$Url, [string]$OutFile, [string]$En, [string]$Pt, 
 }
 
 function Test-FileSha256([string]$Path, [string]$Expected) {
-    if (-not $Expected -or $Expected -eq '__PLUGIN_SHA256__') { return $true }
+    if (-not $Expected -or $Expected.StartsWith('__')) { return $true }
     try {
         $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
-        return $actual -eq $Expected.ToLowerInvariant()
+        if ($actual -ne $Expected.ToLowerInvariant()) {
+            Write-Host "    │ expected: $($Expected.ToLowerInvariant())" -ForegroundColor DarkGray
+            Write-Host "    │ got:      $actual" -ForegroundColor DarkGray
+            return $false
+        }
+        return $true
     } catch {
         return $false
     }
@@ -47,8 +52,11 @@ function Update-PathFromRegistry {
 function Install-Git {
     $winget = Find-App 'winget.exe'
     if (-not $winget) {
-        Stop-Install (T 'git is required, and winget is not available to install it. Install git and run this script again.' `
-                        'git é necessário, mas o winget não está disponível para instalá-lo. Instale o git e execute este script novamente.')
+        Stop-Install `
+            (T 'Git is required, and winget is not available to install it automatically.' `
+               'Git é necessário, mas o winget não está disponível para instalá-lo automaticamente.') `
+            (T 'Download Git from https://git-scm.com/install/windows, install it, then run this installer again.' `
+               'Baixe o Git em https://git-scm.com/install/windows, instale-o e execute este instalador novamente.')
     }
     if (-not (Ask-YesNo 'Install Git for Windows with winget (~350 MB installed)?' `
                         'Instalar o Git for Windows com winget (~350 MB instalado)?' $true)) {
@@ -57,14 +65,22 @@ function Install-Git {
     $ok = Invoke-Spin -En 'Installing Git for Windows...' -Pt 'Instalando o Git for Windows...' -Clear `
         -File $winget -ArgList @('install', '--id', 'Git.Git', '--exact', '--source', 'winget', '--silent',
                                  '--accept-package-agreements', '--accept-source-agreements')
-    if (-not $ok) { Stop-Install (T 'Git installation failed.' 'Falha ao instalar o Git.') }
+    if (-not $ok) {
+        Stop-Install `
+            (T 'Failed to install Git for Windows via winget.' 'Falha ao instalar o Git for Windows via winget.') `
+            (T 'Install Git manually from https://git-scm.com/install/windows and run this installer again.' `
+               'Instale o Git manualmente em https://git-scm.com/install/windows e execute este instalador novamente.')
+    }
 
     Update-PathFromRegistry
     $git = Find-App 'git.exe'
     if (-not $git) { $git = Find-GitInKnownDirs }
     if (-not $git) {
-        Stop-Install (T 'Git was installed but could not be found. Open a new terminal and run this script again.' `
-                        'O Git foi instalado, mas não foi encontrado. Abra um novo terminal e execute este script novamente.')
+        Stop-Install `
+            (T 'Git finished installing, but git.exe could not be found in PATH.' `
+               'A instalação do Git terminou, mas git.exe não foi encontrado no PATH.') `
+            (T 'Open a new PowerShell window and run this installer again.' `
+               'Abra uma nova janela do PowerShell e execute este instalador novamente.')
     }
     Add-ToPath (Split-Path -Parent $git)
     return $git

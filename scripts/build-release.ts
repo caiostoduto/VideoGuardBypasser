@@ -102,7 +102,10 @@ function bundleModules(
     }
 
     const parts = files.map((file) =>
-        readFileSync(join(dirPath, file), "utf8").replace(/\r\n/g, "\n").trimEnd()
+        readFileSync(join(dirPath, file), "utf8")
+            .replace(/^\uFEFF/, "")
+            .replace(/\r\n/g, "\n")
+            .trimEnd()
     );
     let output = `${parts.join("\n\n")}\n`;
 
@@ -195,9 +198,10 @@ function main(): void {
     chmodSync(shOut, 0o755);
 
     const ps1Out = join(opts.outDir, "install.ps1");
+    // Prepend UTF-8 BOM so Windows PowerShell 5.1 decodes Unicode box/accent characters as UTF-8.
     writeFileSync(
         ps1Out,
-        bundleModules(join(ROOT, "installer", "ps1"), ".ps1", installerTokens),
+        `\uFEFF${bundleModules(join(ROOT, "installer", "ps1"), ".ps1", installerTokens)}`,
         "utf8",
     );
 

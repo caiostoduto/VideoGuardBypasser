@@ -18,7 +18,7 @@ fetch_to() { # <url> <file>
 # verify_sha256 <file> <expected-hex>  → verifies SHA-256 when expected is set
 verify_sha256() {
     local file="$1" expected="$2" actual=""
-    [ -z "$expected" ] || [ "$expected" = "__PLUGIN_SHA256__" ] && return 0
+    case "$expected" in ""|__*) return 0 ;; esac
     if command -v sha256sum >/dev/null 2>&1; then
         actual="$(sha256sum "$file" | awk '{print $1}')"
     elif command -v shasum >/dev/null 2>&1; then
@@ -40,10 +40,24 @@ verify_sha256() {
 # ensure_cmd <command>  → appends "name version" to TOOLS_LINE (printed once)
 TOOLS_LINE=""
 ensure_cmd() {
-    local cmd="$1"
-    command -v "$cmd" >/dev/null 2>&1 \
-        || die "$cmd is required but not installed. Install it and run this script again." \
-               "$cmd é necessário, mas não está instalado. Instale-o e execute este script novamente."
+    local cmd="$1" install_url=""
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        if [ "$cmd" = "git" ]; then
+            case "$(uname -s)" in
+                Darwin) install_url="https://git-scm.com/install/mac" ;;
+                Linux)  install_url="https://git-scm.com/install/linux" ;;
+                *)      install_url="https://git-scm.com/install" ;;
+            esac
+            die "git is required but was not found in PATH." \
+                "git é necessário, mas não foi encontrado no PATH." \
+                "Install git (${BLUE}${install_url}${RESET}) and run this installer again." \
+                "Instale o git (${BLUE}${install_url}${RESET}) e execute este instalador novamente."
+        fi
+        die "$cmd is required but was not found in PATH." \
+            "$cmd é necessário, mas não foi encontrado no PATH." \
+            "Install $cmd using your package manager (e.g. apt, dnf, pacman, or brew) and run this installer again." \
+            "Instale o $cmd pelo gerenciador de pacotes do sistema (ex: apt, dnf, pacman ou brew) e execute este instalador novamente."
+    fi
     TOOLS_LINE+="${TOOLS_LINE:+ ${DIM}·${RESET} }$cmd $(tool_version "$cmd")"
 }
 
@@ -56,6 +70,8 @@ ensure_downloader() {
             return 0
         fi
     done
-    die "Neither curl nor wget is installed. Install one and run this script again." \
-        "curl e wget não estão instalados. Instale um deles e execute este script novamente."
+    die "Neither curl nor wget was found in PATH." \
+        "Nem curl nem wget foram encontrados no PATH." \
+        "Install curl or wget using your package manager and run this installer again." \
+        "Instale curl ou wget pelo gerenciador de pacotes do sistema e execute este instalador novamente."
 }

@@ -61,19 +61,35 @@ function Get-LatestLtsNode([string]$Minimum) {
 function Install-Node {
     $ver = Get-LatestLtsNode $S.ReqNode
     if (-not $ver) {
-        Stop-Install (T "No Node.js LTS release meets the required version $($S.ReqNode)." "Nenhuma versão LTS do Node.js atende à versão necessária $($S.ReqNode).")
+        Stop-Install `
+            (T "Could not find a Node.js LTS release matching version $($S.ReqNode)+." `
+               "Não foi possível encontrar uma versão LTS do Node.js compatível com $($S.ReqNode)+.") `
+            (T "Check your internet connection to nodejs.org, or install Node.js $($S.ReqNode)+ manually and retry." `
+               "Verifique sua conexão com nodejs.org ou instale o Node.js $($S.ReqNode)+ manualmente e tente novamente.")
     }
-    if (-not (Ask-YesNo "Download Node.js LTS $ver (~100 MB installed)?" "Baixar Node.js $ver (~100 MB instalado)?" $true)) {
+    if (-not (Ask-YesNo "Download Node.js LTS $ver (~100 MB installed)?" "Baixar Node.js LTS $ver (~100 MB instalado)?" $true)) {
         Stop-Cancelled (T 'Node.js download cancelled.' 'Download do Node.js cancelado.')
     }
     $platform = Get-NodePlatform
-    if (-not $platform) { Stop-Install (T 'Unsupported platform for the Node.js LTS build.' 'Plataforma não compatível com a versão LTS do Node.js.') }
+    if (-not $platform) {
+        Stop-Install `
+            (T "Unsupported CPU architecture ($env:PROCESSOR_ARCHITECTURE) for automatic Node.js download." `
+               "Arquitetura de CPU ($env:PROCESSOR_ARCHITECTURE) sem suporte para download automático do Node.js.") `
+            (T "Install Node.js $($S.ReqNode)+ manually from https://nodejs.org and run this installer again." `
+               "Instale o Node.js $($S.ReqNode)+ manualmente em https://nodejs.org e execute este instalador novamente.")
+    }
     $archive   = Join-Path $InstallerDir "node-v$ver-$platform.zip"
     $extracted = Join-Path $InstallerDir "node-v$ver-$platform"
     New-Item -ItemType Directory -Force -Path $InstallerDir | Out-Null
 
     if (-not (Invoke-Fetch "https://nodejs.org/dist/v$ver/node-v$ver-$platform.zip" $archive `
-            "Downloading Node.js LTS $ver..." "Baixando Node.js LTS $ver..." -Clear)) { Stop-Install (T 'Download failed.' 'Falha no download.') }
+            "Downloading Node.js LTS $ver..." "Baixando Node.js LTS $ver..." -Clear)) {
+        Stop-Install `
+            (T "Failed to download Node.js LTS $ver from nodejs.org." `
+               "Falha ao baixar o Node.js LTS $ver de nodejs.org.") `
+            (T "Check your internet connection or install Node.js $($S.ReqNode)+ manually from https://nodejs.org." `
+               "Verifique sua conexão com a internet ou instale o Node.js $($S.ReqNode)+ manualmente em https://nodejs.org.")
+    }
 
     $tar = Find-App 'tar.exe'
     if ($tar) {
@@ -85,28 +101,113 @@ function Install-Node {
         $ok = Invoke-Spin -En 'Extracting Node.js...' -Pt 'Extraindo Node.js...' -Clear `
             -File $ps -ArgList @('-NoProfile', '-NonInteractive', '-Command', $cmd)
     }
-    if (-not $ok) { Stop-Install (T 'Extraction failed.' 'Falha ao extrair.') }
+    if (-not $ok) {
+        Stop-Install `
+            (T "Failed to extract the Node.js archive ($archive)." `
+               "Falha ao extrair o arquivo do Node.js ($archive).") `
+            (T "Make sure you have enough free disk space and write permissions in $InstallerDir." `
+               "Verifique se há espaço livre em disco e permissão de escrita em $InstallerDir.")
+    }
     Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
     Add-ToPath $extracted
 }
 
-# Reads the version OUTSIDE the project so pnpm doesn't react to packageManager
+# Reads the version OUTSIDE the project so pnpm doesn't react to packageManager.
+# Uses ProcessStartInfo so .cmd and .exe work reliably regardless of spaces or PS execution policy.
 function Get-PnpmVersionOf([string]$Path) {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return '' }
-    $ErrorActionPreference = 'Continue'
-    Push-Location $env:TEMP
-    try { $v = (& $Path -v 2>$null | Select-Object -Last 1) } catch { $v = '' } finally { Pop-Location }
-    return ([string]$v).Trim()
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    if ($Path -match '\.(cmd|bat)$') {
+        $psi.FileName  = if ($env:ComSpec) { $env:ComSpec } else { 'cmd.exe' }
+        $psi.Arguments = '/d /s /c "' + (ConvertTo-ArgString @($Path, '-v')) + '"'
+    } else {
+        $psi.FileName  = $Path
+        $psi.Arguments = '-v'
+    }
+    $psi.WorkingDirectory       = if ($env:TEMP) { $env:TEMP } else { $HOME }
+    $psi.UseShellExecute        = $false
+    $psi.CreateNoWindow         = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError  = $true
+    # Prevent pnpm's self-management from delegating `-v` to a different version via an ancestor package.json.
+    $psi.EnvironmentVariables['npm_config_manage_package_manager_versions'] = 'false'
+    $p = $null
+    try {
+        $p = [System.Diagnostics.Process]::Start($psi)
+        if (-not $p) { return '' }
+        $out = $p.StandardOutput.ReadToEnd()
+        [void]$p.WaitForExit(10000)
+        $lines = @($out -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d+\.\d+\.\d+' })
+        if ($lines.Count -gt 0) { return ($lines | Select-Object -Last 1) }
+        return ''
+    } catch {
+        return ''
+    } finally {
+        if ($p -and -not $p.HasExited) { try { $p.Kill() } catch {} }
+    }
+}
+
+# Collects all runnable Windows pnpm candidates (.exe or .cmd) — avoids extensionless Unix shims
+function Get-PnpmCandidates {
+    $seen = @{}
+    $list = New-Object System.Collections.Generic.List[string]
+    $add = {
+        param([string]$p)
+        if (-not $p -or -not (Test-Path -LiteralPath $p)) { return }
+        $key = $p.ToLowerInvariant()
+        if (-not $seen.ContainsKey($key)) {
+            $seen[$key] = $true
+            $list.Add($p)
+        }
+    }
+
+    # 1. Local installer copies first (pnpm 12 native .exe, then npm .cmd shim)
+    & $add $LocalPnpmExe
+    & $add $LocalPnpmCmd
+
+    # 2. All pnpm.exe / pnpm.cmd on PATH
+    foreach ($name in @('pnpm.exe', 'pnpm.cmd')) {
+        foreach ($cmd in (Get-Command $name -All -CommandType Application -ErrorAction SilentlyContinue)) {
+            & $add $cmd.Source
+        }
+    }
+
+    # 3. Common Windows pnpm install locations (even if not yet in this session's PATH)
+    $knownDirs = @(
+        $env:PNPM_HOME,
+        (Join-Path $env:LOCALAPPDATA 'pnpm'),
+        (Join-Path $env:APPDATA 'npm'),
+        (Join-Path $HOME '.local\share\pnpm')
+    ) | Where-Object { $_ }
+    foreach ($dir in $knownDirs) {
+        foreach ($name in @('pnpm.exe', 'pnpm.cmd')) {
+            & $add (Join-Path $dir $name)
+        }
+    }
+
+    return $list
 }
 
 function Use-LocalPnpm {
-    # Prefer our local copy when it satisfies the required version; otherwise use the one on PATH
-    $S.PnpmCmd = Find-App 'pnpm'
-    $localVer = Get-PnpmVersionOf $LocalPnpmCmd
-    if ($localVer -and (-not $S.ReqPnpm -or (Compare-Version $localVer $S.ReqPnpm) -ge 0)) {
-        $S.PnpmCmd = $LocalPnpmCmd
-        Add-ToPath (Split-Path -Parent $LocalPnpmCmd)
+    $bestCmd = $null
+    $bestVer = ''
+    foreach ($candidate in (Get-PnpmCandidates)) {
+        $v = Get-PnpmVersionOf $candidate
+        if (-not $v) { continue }
+        $meetsReq = (-not $S.ReqPnpm) -or ((Compare-Version $v $S.ReqPnpm) -ge 0)
+        if ($meetsReq) {
+            # Prefer the first matching candidate (local installer copy comes first)
+            $S.PnpmCmd = $candidate
+            Add-ToPath (Split-Path -Parent $candidate)
+            return
+        }
+        if (-not $bestVer -or (Compare-Version $v $bestVer) -gt 0) {
+            $bestCmd = $candidate
+            $bestVer = $v
+        }
     }
+    $S.PnpmCmd = $bestCmd
+    if ($bestCmd) { Add-ToPath (Split-Path -Parent $bestCmd) }
 }
 
 function Install-Pnpm {
@@ -116,15 +217,27 @@ function Install-Pnpm {
         Stop-Cancelled (T 'pnpm download cancelled.' 'Download do pnpm cancelado.')
     }
     $npm = Find-App 'npm.cmd'
-    if (-not $npm) { Stop-Install (T 'npm was not found.' 'npm não encontrado.') }
-    New-Item -ItemType Directory -Force -Path $InstallerDir | Out-Null
-    if (-not (Invoke-Spin -En "Installing $spec locally..." -Pt "Instalando $spec localmente..." -Clear `
-            -File $npm -ArgList @('install', '--prefix', $PnpmHome, $spec) -WorkDir $InstallerDir)) {
-        Stop-Install (T "Failed to install $spec." "Falha ao instalar $spec.")
+    if (-not $npm) {
+        Stop-Install `
+            (T 'npm.cmd was not found alongside Node.js.' 'npm.cmd não foi encontrado junto com o Node.js.') `
+            (T 'Reinstall Node.js from https://nodejs.org and run this installer again.' `
+               'Reinstale o Node.js em https://nodejs.org e execute este instalador novamente.')
     }
-    # Always use the freshly installed local copy from here on
-    $S.PnpmCmd = $LocalPnpmCmd
-    Add-ToPath (Split-Path -Parent $LocalPnpmCmd)
+    # Clear any stale local pnpm installation so an older shim/binary cannot linger
+    if (Test-Path -LiteralPath $PnpmHome) {
+        Remove-Item -LiteralPath $PnpmHome -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    New-Item -ItemType Directory -Force -Path $PnpmHome | Out-Null
+    if (-not (Invoke-Spin -En "Installing $spec locally..." -Pt "Instalando $spec localmente..." -Clear `
+            -File $npm -ArgList @('install', '--prefix', $PnpmHome, '--no-save', $spec) -WorkDir $InstallerDir)) {
+        Stop-Install `
+            (T "Failed to install $spec via npm." "Falha ao instalar $spec via npm.") `
+            (T 'Check your internet connection to registry.npmjs.org and try again.' `
+               'Verifique sua conexão com registry.npmjs.org e tente novamente.')
+    }
+    # Prefer pnpm 12's native pnpm.exe if present; otherwise fall back to npm's pnpm.cmd shim
+    $S.PnpmCmd = if (Test-Path -LiteralPath $LocalPnpmExe) { $LocalPnpmExe } else { $LocalPnpmCmd }
+    Add-ToPath (Split-Path -Parent $S.PnpmCmd)
 }
 
 function Report-Pnpm([string]$ViaEn = '', [string]$ViaPt = '') {

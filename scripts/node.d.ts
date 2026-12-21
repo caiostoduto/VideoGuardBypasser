@@ -28,11 +28,15 @@ declare module "node:child_process" {
     export interface SpawnSyncOptions {
         cwd?: string;
         env?: Record<string, string | undefined>;
-        stdio?: "inherit" | "pipe" | "ignore";
+        stdio?: "inherit" | "pipe" | "ignore" | readonly ("inherit" | "pipe" | "ignore")[];
+        encoding?: "utf8" | "utf-8";
+        timeout?: number;
     }
-    export interface SpawnSyncReturns {
+    export interface SpawnSyncReturns<T = string | Buffer> {
         status: number | null;
         signal: string | null;
+        stdout: T;
+        stderr: T;
         error?: Error;
     }
     export function spawnSync(
@@ -55,9 +59,12 @@ declare module "node:fs" {
     export function copyFileSync(src: string, dest: string): void;
     export function existsSync(path: string): boolean;
     export function mkdirSync(path: string, options?: { recursive?: boolean }): string | undefined;
+    export function mkdtempSync(prefix: string): string;
     export function readdirSync(path: string): string[];
     export function readFileSync(path: string): Buffer;
     export function readFileSync(path: string, encoding: "utf8" | "utf-8"): string;
+    export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void;
+    export function symlinkSync(target: string, path: string): void;
     export function writeFileSync(path: string, data: string | Uint8Array, encoding?: "utf8" | "utf-8"): void;
 }
 
@@ -75,6 +82,7 @@ declare module "node:module" {
 
 declare module "node:os" {
     export function homedir(): string;
+    export function tmpdir(): string;
 }
 
 declare module "node:path" {

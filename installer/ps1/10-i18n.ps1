@@ -21,4 +21,5 @@ try { $S.Interactive = (-not [Console]::IsOutputRedirected) -and ([Console]::Win
 
 $InstallerDir = Join-Path $env:LOCALAPPDATA 'vencord-installer'
 $PnpmHome     = Join-Path $InstallerDir 'pnpm'
+$LocalPnpmExe = Join-Path $PnpmHome 'node_modules\pnpm\pnpm.exe'
 $LocalPnpmCmd = Join-Path $PnpmHome 'node_modules\.bin\pnpm.cmd'

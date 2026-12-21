@@ -10,10 +10,25 @@ function Write-Info([string]$Text) { Write-Line '●' Blue $Text }
 function Write-Ok([string]$Text, [string]$Note = '') { Write-Line '✔' Green $Text $Note }
 function Write-Warn([string]$Text, [string]$Note = '') { Write-Line '!' Yellow $Text $Note }
 function Write-Fail([string]$Text) { Write-Line '✖' Red $Text }
+function Write-Hint([string]$Text) {
+    Write-Host -NoNewline '    → ' -ForegroundColor DarkGray
+    $parts = [regex]::Split($Text, '(https://[^\s),]*[^\s).,)])')
+    foreach ($part in $parts) {
+        if ($part -match '^https://') {
+            Write-Host -NoNewline $part -ForegroundColor Blue
+        } elseif ($part) {
+            Write-Host -NoNewline $part
+        }
+    }
+    Write-Host ''
+}
 function Write-Cancelled([string]$Text) { Write-Line '!' Red $Text }
 
-function Stop-Install([string]$Text) {
+function Stop-Install([string]$Text, [string]$Hint = '') {
     Write-Fail $Text
+    if ($Hint) { Write-Hint $Hint }
+    Write-Host ("    " + (T 'Need help?' 'Precisa de ajuda?') + " $IssuesUrl") -ForegroundColor DarkGray
+    Write-Host ''
     $S.Finished = $true
     $global:LASTEXITCODE = 1
     throw 'VG_ABORT'
@@ -25,9 +40,10 @@ function Stop-Cancelled([string]$Text) {
     throw 'VG_ABORT'
 }
 
-function Write-Section([string]$Text, [string]$Suffix = '') {
+function Write-Section([string]$Step, [string]$Text, [string]$Suffix = '') {
     Write-Host ''
-    Write-Host -NoNewline "▸ $Text" -ForegroundColor Magenta
+    Write-Host -NoNewline "[$Step] " -ForegroundColor Magenta
+    Write-Host -NoNewline $Text -ForegroundColor White
     if ($Suffix) { Write-Host -NoNewline "  $Suffix" -ForegroundColor DarkGray }
     Write-Host ''
 }
@@ -41,17 +57,50 @@ function Clear-Line {
 }
 
 function Show-Banner {
-    $title = T 'Automatic installer' 'Instalador automático'
-    if ($ReleaseTag -and $ReleaseTag -ne '__RELEASE_TAG__') {
-        $title = "$title ($ReleaseTag)"
-    }
+    $hasTag   = $ReleaseTag -and -not $ReleaseTag.StartsWith('__')
+    $subtitle = (T 'Automatic installer' 'Instalador automático') + '  ·  ' + (T 'by' 'por') + " $Author"
+
     Write-Host ''
-    Write-Host '  ╭──────────────────────────────────────────────╮' -ForegroundColor Cyan
-    Write-Host '  │                                              │' -ForegroundColor Cyan
-    Write-Host '  │      Vencord  ×  VideoGuardBypasser          │' -ForegroundColor Cyan
-    Write-Host ("  │      " + $title.PadRight(39) + " │") -ForegroundColor Cyan
-    Write-Host '  │                                              │' -ForegroundColor Cyan
-    Write-Host '  ╰──────────────────────────────────────────────╯' -ForegroundColor Cyan
+    Write-Host '         ✦' -ForegroundColor Cyan
+
+    Write-Host -NoNewline '       ·   ·   ' -ForegroundColor DarkGray
+    Write-Host -NoNewline '✧' -ForegroundColor Magenta
+    Write-Host -NoNewline '    '
+    Write-Host -NoNewline 'Vencord  ×  VideoGuardBypasser' -ForegroundColor Cyan
+    if ($hasTag) { Write-Host -NoNewline "  ($ReleaseTag)" -ForegroundColor DarkGray }
+    Write-Host ''
+
+    Write-Host -NoNewline '      '
+    Write-Host -NoNewline '✦' -ForegroundColor Magenta
+    Write-Host -NoNewline '  ·  ' -ForegroundColor DarkGray
+    Write-Host -NoNewline '✦' -ForegroundColor Cyan
+    Write-Host "       $subtitle" -ForegroundColor DarkGray
+
+    Write-Host -NoNewline '         ·   ·      ' -ForegroundColor DarkGray
+    Write-Host $RepoUrl -ForegroundColor Blue
+
+    Write-Host -NoNewline '       '
+    Write-Host -NoNewline '✧' -ForegroundColor Yellow
+    Write-Host '   ˚' -ForegroundColor DarkGray
+    Write-Host ''
+}
+
+function Show-Help {
+    Show-Banner
+    Write-Host (T 'Usage:' 'Uso:') -ForegroundColor White
+    Write-Host '  .\install.ps1 [-Language en|pt] [-VencordDir PATH] [-Help | --help]'
+    Write-Host ''
+    Write-Host (T 'Options:' 'Opções:') -ForegroundColor White
+    Write-Host -NoNewline '  -Language en|pt        ' -ForegroundColor Cyan
+    Write-Host (T 'Force installer language (auto-detected by default)' 'Força o idioma do instalador (detectado automaticamente)')
+    Write-Host -NoNewline '  -VencordDir PATH       ' -ForegroundColor Cyan
+    Write-Host (T 'Directory where Vencord is cloned/updated (default: ~\Vencord)' 'Diretório onde o Vencord será clonado/atualizado (padrão: ~\Vencord)')
+    Write-Host -NoNewline '  -Help, -h, --help      ' -ForegroundColor Cyan
+    Write-Host (T 'Show this help message and exit' 'Exibe esta mensagem de ajuda e sai')
+    Write-Host ''
+    Write-Host (T 'Examples:' 'Exemplos:') -ForegroundColor White
+    Write-Host "  irm $RepoUrl/releases/latest/download/install.ps1 | iex"
+    Write-Host "  `$s = irm '$RepoUrl/releases/latest/download/install.ps1'; & ([scriptblock]::Create(`$s)) -Language pt -VencordDir `"`$HOME\Vencord`""
     Write-Host ''
 }
 
@@ -164,10 +213,15 @@ function Invoke-Spin {
         return $true
     }
     Clear-Line
-    Write-Fail $msg
-    Write-Host ''
-    ($log -split "`r?`n" | Where-Object { $_ -ne '' } | Select-Object -Last 25) |
-        ForEach-Object { Write-Host $_ -ForegroundColor DarkGray }
-    Write-Host ''
+    Write-Line '✖' Red $msg "exit $rc"
+    $lines = @($log -split "`r?`n" | Where-Object { $_ -ne '' } | Select-Object -Last 30)
+    if ($lines.Count -gt 0) {
+        Write-Host ("    ┌─ " + (T 'Command output (last lines):' 'Saída do comando (últimas linhas):')) -ForegroundColor DarkGray
+        foreach ($l in $lines) {
+            Write-Host -NoNewline '    │ ' -ForegroundColor DarkGray
+            Write-Host $l
+        }
+        Write-Host '    └─' -ForegroundColor DarkGray
+    }
     return $false
 }

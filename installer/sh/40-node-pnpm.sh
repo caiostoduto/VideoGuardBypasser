@@ -7,7 +7,7 @@ node_version() { node -v 2>/dev/null | sed 's/^v//'; }
 # pnpm version, read OUTSIDE the project so pnpm doesn't warn about packageManager mismatches
 pnpm_version() {
     command -v pnpm >/dev/null 2>&1 || return 0
-    ( cd "${TMPDIR:-/tmp}" 2>/dev/null && pnpm -v 2>/dev/null | tail -n 1 )
+    ( cd "${TMPDIR:-/tmp}" 2>/dev/null && npm_config_manage_package_manager_versions=false pnpm -v 2>/dev/null | tail -n 1 )
 }
 
 # ver_cmp A B → prints -1 (A<B), 0 (A=B) or 1 (A>B); ignores pre-release suffixes
@@ -57,7 +57,7 @@ use_local_node() {
 use_local_pnpm() {
     local local_ver
     [ -x "$PNPM_HOME/node_modules/.bin/pnpm" ] || return 0
-    local_ver="$(cd "${TMPDIR:-/tmp}" 2>/dev/null && "$PNPM_HOME/node_modules/.bin/pnpm" -v 2>/dev/null | tail -n 1)"
+    local_ver="$(cd "${TMPDIR:-/tmp}" 2>/dev/null && npm_config_manage_package_manager_versions=false "$PNPM_HOME/node_modules/.bin/pnpm" -v 2>/dev/null | tail -n 1)"
     if [ -n "$local_ver" ] && { [ -z "$REQ_PNPM" ] || [ "$(ver_cmp "$local_ver" "$REQ_PNPM")" -ge 0 ]; }; then
         export PATH="$PNPM_HOME/node_modules/.bin:$PATH"
         hash -r
@@ -81,22 +81,38 @@ latest_lts_node() { # <minimum version>
 install_node() {
     local platform archive extracted
     NODE_VERSION="$(latest_lts_node "$REQ_NODE")" \
-        || die "No Node.js LTS release meets the required version $REQ_NODE." \
-               "Nenhuma versão LTS do Node.js atende à versão necessária $REQ_NODE."
+        || die "Could not find a Node.js LTS release matching version $REQ_NODE+." \
+               "Não foi possível encontrar uma versão LTS do Node.js compatível com $REQ_NODE+." \
+               "Check your internet connection to nodejs.org, or install Node.js $REQ_NODE+ manually and retry." \
+               "Verifique sua conexão com nodejs.org ou instale o Node.js $REQ_NODE+ manualmente e tente novamente."
     if ! ask_yn "Download Node.js LTS $NODE_VERSION (~100 MB installed)?" \
-                "Baixar Node.js $NODE_VERSION (~100 MB instalado)?" Y; then
+                "Baixar Node.js LTS $NODE_VERSION (~100 MB instalado)?" Y; then
         cancelled "Node.js download cancelled." "Download do Node.js cancelado."
         return 1
     fi
-    platform="$(node_platform)" || die "Unsupported platform for the Node.js LTS build." "Plataforma não compatível com a versão LTS do Node.js."
+    platform="$(node_platform)" \
+        || die "Unsupported OS/architecture ($(uname -s)/$(uname -m)) for automatic Node.js download." \
+               "Sistema/arquitetura ($(uname -s)/$(uname -m)) sem suporte para download automático do Node.js." \
+               "Install Node.js $REQ_NODE+ manually and run this installer again." \
+               "Instale o Node.js $REQ_NODE+ manualmente e execute este instalador novamente."
     archive="$INSTALLER_DIR/node-v$NODE_VERSION-$platform.tar.xz"
     extracted="$INSTALLER_DIR/node-v$NODE_VERSION-$platform"
-    mkdir -p "$INSTALLER_DIR" || return 1
+    mkdir -p "$INSTALLER_DIR" \
+        || die "Could not create installer directory: $INSTALLER_DIR" \
+               "Não foi possível criar o diretório do instalador: $INSTALLER_DIR"
     SPIN_CLEAR=1 \
     spin_run "Downloading Node.js LTS $NODE_VERSION..." "Baixando Node.js LTS $NODE_VERSION..." \
-        fetch_to "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-$platform.tar.xz" "$archive" || return 1
+        fetch_to "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-$platform.tar.xz" "$archive" \
+        || die "Failed to download Node.js LTS $NODE_VERSION from nodejs.org." \
+               "Falha ao baixar o Node.js LTS $NODE_VERSION de nodejs.org." \
+               "Check your internet connection or install Node.js $REQ_NODE+ manually." \
+               "Verifique sua conexão com a internet ou instale o Node.js $REQ_NODE+ manualmente."
     SPIN_CLEAR=1 \
-    spin_run "Extracting Node.js..." "Extraindo Node.js..." tar -xJf "$archive" -C "$INSTALLER_DIR" || return 1
+    spin_run "Extracting Node.js..." "Extraindo Node.js..." tar -xJf "$archive" -C "$INSTALLER_DIR" \
+        || die "Failed to extract the Node.js archive ($archive)." \
+               "Falha ao extrair o arquivo do Node.js ($archive)." \
+               "Make sure 'tar' and 'xz' are installed and that you have enough free disk space." \
+               "Verifique se 'tar' e 'xz' estão instalados e se há espaço livre em disco."
     rm -f "$archive"
     NODE_HOME="$extracted"
     export PATH="$NODE_HOME/bin:$PATH"
@@ -105,15 +121,21 @@ install_node() {
 }
 
 install_pnpm() {
-    local spec="pnpm@$1"
+    local spec="pnpm@${1:-latest}"
     if ! ask_yn "Download $spec with npm (about 10 MB installed)?" \
                 "Baixar $spec com npm (cerca de 10 MB instalado)?" Y; then
         cancelled "pnpm download cancelled." "Download do pnpm cancelado."
         return 1
     fi
-    mkdir -p "$INSTALLER_DIR" || return 1
+    mkdir -p "$INSTALLER_DIR" \
+        || die "Could not create installer directory: $INSTALLER_DIR" \
+               "Não foi possível criar o diretório do instalador: $INSTALLER_DIR"
     SPIN_CLEAR=1 spin_run "Installing $spec locally..." "Instalando $spec localmente..." \
-        npm install --prefix "$PNPM_HOME" "$spec" || return 1
+        npm install --prefix "$PNPM_HOME" "$spec" \
+        || die "Failed to install $spec via npm." \
+               "Falha ao instalar $spec via npm." \
+               "Check your internet connection to registry.npmjs.org and try again." \
+               "Verifique sua conexão com registry.npmjs.org e tente novamente."
     export PATH="$PNPM_HOME/node_modules/.bin:$PATH"
     hash -r
     CHOSEN="local npm install"
