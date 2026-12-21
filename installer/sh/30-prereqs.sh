@@ -26,7 +26,8 @@ verify_sha256() {
     elif command -v openssl >/dev/null 2>&1; then
         actual="$(openssl dgst -sha256 "$file" | awk '{print $NF}')"
     else
-        return 0
+        printf 'Cannot verify SHA-256 for %s: none of sha256sum, shasum, or openssl was found\n' "$file"
+        return 1
     fi
     actual="$(printf '%s' "$actual" | tr '[:upper:]' '[:lower:]')"
     expected="$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')"
