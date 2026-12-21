@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentação (Português - Brasil)
+    url: https://github.com/caiostoduto/VideoGuardBypasser/blob/main/docs/README.pt-BR.md
+    about: Leia o guia de instalação, configuração e compatibilidade antes de abrir uma issue.
+  - name: Documentation (English)
+    url: https://github.com/caiostoduto/VideoGuardBypasser/blob/main/docs/README.en.md
+    about: Read the installation, configuration, and compatibility guide before opening an issue.
+  - name: Compatibilidade com Vesktop e Navegador (#1) / Vesktop & Browser compatibility (#1)
+    url: https://github.com/caiostoduto/VideoGuardBypasser/issues/1
+    about: Limitações conhecidas ao usar no Vesktop ou Discord Web / Known limitations on Vesktop or Discord Web.

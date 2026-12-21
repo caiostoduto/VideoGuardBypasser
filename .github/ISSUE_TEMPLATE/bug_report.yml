@@ -1,0 +1,83 @@
+name: Relatar bug / Bug report
+description: Reportar um erro no Vencord, Sunbird ou instaladores / Report a bug with Vencord, Sunbird, or installers
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por reportar um bug! Preencha os campos abaixo para podermos reproduzir e corrigir o problema rapidamente.
+        *(Thanks for reporting a bug! Please fill in the fields below so we can reproduce and fix it quickly.)*
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Componente / Component
+      description: Qual parte do VideoGuardBypasser foi afetada? / Which part of VideoGuardBypasser is affected?
+      options:
+        - Vencord (Discord Desktop)
+        - Sunbird (Discord Phoenix)
+        - Instalador / Installer (install.sh / install.ps1)
+        - Vesktop / Navegador (Browser)
+        - Outro / Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Sistema e Arquitetura / OS & Architecture
+      options:
+        - Windows (x86_64)
+        - Windows (ARM64)
+        - Linux (x86_64)
+        - Linux (ARM64)
+        - macOS (Apple Silicon / ARM64)
+        - macOS (Intel / x86_64)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Versão / Version
+      description: Tag da release ou versão do plugin (e versão do Discord / Sunbird / Vencord, se aplicável) / Release tag or plugin version (and Discord / Sunbird / Vencord version if relevant).
+      placeholder: "ex: v1.0.1 / Discord Stable / Sunbird v0.8.5"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: O que aconteceu? / What happened?
+      description: Descreva o problema claramente e o que você esperava que acontecesse / Describe the issue clearly and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir / Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Saída (Output)
+      description: Cole a saída do instalador, logs do console no DevTools (Ctrl+Shift+I / Cmd+Option+I) ou o resultado do botão "Check native hook status" no Sunbird / Paste installer terminal output, DevTools console logs, or Sunbird's "Check native hook status" result.
+      render: text
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: Testei na última versão publicada em GitHub Releases / I tested on the latest GitHub Release.
+          required: false
+        - label: Removi tokens pessoais ou informações sensíveis dos logs acima / I removed any personal tokens or sensitive info from the logs above.
+          required: true

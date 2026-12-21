@@ -1,0 +1,37 @@
+name: Sugestão de funcionalidade / Feature request
+description: Sugerir uma melhoria ou nova funcionalidade / Suggest an improvement or new feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tem uma ideia para melhorar o VideoGuardBypasser? Compartilhe os detalhes abaixo.
+        *(Have an idea to improve VideoGuardBypasser? Share the details below.)*
+
+  - type: dropdown
+    id: target
+    attributes:
+      label: Área / Area
+      options:
+        - Plugin Vencord / Vencord plugin
+        - Plugin Sunbird / biblioteca nativa (native library)
+        - Instalador / Installer (install.sh / install.ps1)
+        - Documentação / Documentation
+        - Geral / General
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposta / Proposal
+      description: Descreva a melhoria ou funcionalidade desejada e qual problema ela resolve / Describe the feature or improvement you'd like to see and the problem it solves.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Contexto adicional / Additional context
+      description: Links, capturas de tela ou ideias de implementação (opcional) / Links, screenshots, or implementation ideas (optional).
