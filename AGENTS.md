@@ -41,7 +41,9 @@ install.sh, install.ps1    # DEPRECATED stubs for legacy raw.githubusercontent.c
 scripts/
   build-release.ts         # Zero-dep Node 24+ release packager (bundles installers, strips Sunbird TS, emits external.json + SHA256SUMS.txt)
   dev-sunbird.ts           # Local Sunbird build + native cache installer (auto-detects sibling ../sunbird)
+  sync-types.ts            # Syncs sunbird/phoenix.d.ts from the Sunbird rev pinned in sunbird/native/Cargo.toml
   test-installer.ts        # Automated 9-scenario PTY/error-screen test harness for install.sh
+package.json               # Dev-only tooling (typescript, @types/node) + pnpm scripts; zero runtime dependencies
 docs/
   README.{en,pt-BR}.md     # Main bilingual docs (root README.md symlinks to docs/README.pt-BR.md)
 .github/workflows/
@@ -105,16 +107,17 @@ shellcheck -s bash -S warning /tmp/vgb-ci/install.sh
 node --check /tmp/vgb-ci/video-guard-bypasser.js
 (cd /tmp/vgb-ci && shasum -a 256 -c SHA256SUMS.txt)
 
-# 4. TypeScript type-checking (requires tsc / typescript)
-tsc -p sunbird/tsconfig.json --noEmit
-tsc -p scripts/tsconfig.json --noEmit
-tsc -p vencord/tsconfig.json --noEmit
+# 4. TypeScript type-checking (after `pnpm install`)
+pnpm typecheck
 
-# 5. Automated Bash installer error-handling tests
-node scripts/test-installer.ts --lang en
+# 5. Verify sunbird/phoenix.d.ts matches pinned Sunbird rev
+pnpm sync:types --check
 
-# 6. Local Sunbird build + native cache setup
-node scripts/dev-sunbird.ts --install
+# 6. Automated Bash installer error-handling tests
+pnpm test:installer -- --lang en
+
+# 7. Local Sunbird build + native cache setup
+pnpm dev:sunbird -- --install
 ```
 
 ## Commit Style

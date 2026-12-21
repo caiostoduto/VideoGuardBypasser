@@ -20,10 +20,14 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Type-check Sunbird plugin & scripts
-        run: |
-          npx --yes -p typescript@7 tsc -p sunbird/tsconfig.json --noEmit
-          npx --yes -p typescript@7 tsc -p scripts/tsconfig.json --noEmit
+      - name: Setup pnpm
+        uses: pnpm/setup@v3
+        with:
+          require-lockfile: true
+          cache: true
+
+      - name: Type-check Sunbird plugin, Vencord plugin & scripts
+        run: pnpm typecheck
 
       - name: Syntax-check JS plugin, release packager & installers
         run: |

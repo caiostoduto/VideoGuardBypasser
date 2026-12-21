@@ -1,0 +1,21 @@
+{
+  "name": "video-guard-bypasser",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "typecheck": "tsc -p sunbird/tsconfig.json --noEmit && tsc -p scripts/tsconfig.json --noEmit && tsc -p vencord/tsconfig.json --noEmit",
+    "sync:types": "node scripts/sync-types.ts",
+    "dev:sunbird": "node scripts/dev-sunbird.ts",
+    "build:release": "node scripts/build-release.ts",
+    "test:installer": "node scripts/test-installer.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

@@ -6,10 +6,10 @@ Thank you for your interest in contributing to **VideoGuardBypasser**! This guid
 
 Depending on which part of the project you are working on, you will need:
 
-- **Node.js 24+** (scripts use Node's native TypeScript execution and `stripTypeScriptTypes` with zero npm dependencies)
+- **Node.js 24+** & **pnpm** (scripts run natively on Node 24+ with zero runtime dependencies; `pnpm` installs `typescript` and `@types/node` for local type-checking)
 - **Rust toolchain (edition 2024)** — for `sunbird/native/`
 - **Git**
-- **Optional linters/checkers**: `shellcheck`, PowerShell (`pwsh`), and `typescript` (`tsc`)
+- **Optional linters/checkers**: `shellcheck` and PowerShell (`pwsh`)
 
 ## Repository Structure
 
@@ -93,9 +93,11 @@ shellcheck -s bash -S warning /tmp/vgb-ci/install.sh
 node --check /tmp/vgb-ci/video-guard-bypasser.js
 (cd /tmp/vgb-ci && shasum -a 256 -c SHA256SUMS.txt)
 
-# TypeScript type checks
-npx --yes -p typescript@7 tsc -p sunbird/tsconfig.json --noEmit
-npx --yes -p typescript@7 tsc -p scripts/tsconfig.json --noEmit
+# TypeScript type checks (run `pnpm install` once first)
+pnpm typecheck
+
+# Verify sunbird/phoenix.d.ts matches the pinned Sunbird commit
+pnpm sync:types --check
 ```
 
 If you changed `installer/ps1/`, also validate syntax with PowerShell:
