@@ -123,7 +123,7 @@ pub unsafe extern "C" fn vgb_configure(
     send_reply(reply, slot, msg.as_bytes());
 }
 
-/// Returns JSON status of the native hook (`hooked`, `rewrites`, `layout`, `error`).
+/// Returns JSON status of the native hook (`hooked`, `rewrites`, `configValid`, `layout`, `error`).
 ///
 /// # Safety
 /// `reply` must be valid when called with `slot`.
@@ -136,6 +136,26 @@ pub unsafe extern "C" fn vgb_status(
 ) {
     let json = hook::status_json();
     send_reply(reply, slot, json.as_bytes());
+}
+
+/// Removes the active inline hook and cancels any pending background locator.
+/// Used by the JS plugin before loading a different native library mid-session.
+///
+/// # Safety
+/// `reply` must be valid when called with `slot`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vgb_unhook(
+    _arg: *const u8,
+    _len: usize,
+    reply: Reply,
+    slot: *mut c_void,
+) {
+    next_generation();
+    let msg = match hook::unhook_active() {
+        Ok(unhooked) => serde_json::json!({ "ok": true, "unhooked": unhooked }).to_string(),
+        Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
+    };
+    send_reply(reply, slot, msg.as_bytes());
 }
 
 fn send_reply(reply: Reply, slot: *mut c_void, bytes: &[u8]) {

@@ -55,14 +55,39 @@ fn main() {
                 .map(|s| s.addr)
                 .min()
                 .unwrap_or(0);
+            let func_size = index.function(found.builder).map(|f| f.size());
+            if let Some(size) = func_size
+                && size < 64
+            {
+                eprintln!(
+                    "FAIL {path} ({isa:?}): located builder @ {:#x} is unexpectedly small ({size} bytes; possible thunk/stub)",
+                    found.builder
+                );
+                process::exit(1);
+            }
+            let prologue = image
+                .read(found.builder, 16)
+                .map(|bytes| {
+                    bytes
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_else(|| "<unreadable>".to_owned());
+
             println!("OK  {path}");
-            println!("    format:  {:?}", image.format);
-            println!("    ISA:     {isa:?}");
+            println!("    format:   {:?}", image.format);
+            println!("    ISA:      {isa:?}");
             println!(
-                "    builder: {:#x} (rva {:#x})",
+                "    builder:  {:#x} (rva {:#x})",
                 found.builder,
                 found.builder.saturating_sub(base)
             );
+            if let Some(size) = func_size {
+                println!("    size:     {size} bytes");
+            }
+            println!("    prologue: {prologue}");
         }
         Err(err) => {
             eprintln!("FAIL {path} ({isa:?}): {err}");

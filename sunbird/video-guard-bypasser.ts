@@ -35,6 +35,7 @@ interface NativeArtifact {
 interface NativeStatus {
     hooked?: boolean;
     rewrites?: number;
+    configValid?: boolean;
     error?: string | null;
 }
 
@@ -50,6 +51,8 @@ const TRANSLATIONS = {
         nativeNotLoaded: "Native library is not loaded. Check logs in DevTools.",
         nativeNoResponse: "No response from native library.",
         statusHooked: (rewrites: number) => `SelectProtocol hooked (${rewrites} rewrites)`,
+        statusHookedPaused: (rewrites: number) =>
+            `SelectProtocol hooked (${rewrites} rewrites — paused: invalid config)`,
         statusNotHooked: (error?: string | null) => `Not hooked yet${error ? `: ${error}` : " (scanning...)"}`,
     },
     "pt-BR": {
@@ -58,6 +61,8 @@ const TRANSLATIONS = {
         nativeNotLoaded: "Biblioteca nativa não carregada. Verifique os logs no DevTools.",
         nativeNoResponse: "Sem resposta da biblioteca nativa.",
         statusHooked: (rewrites: number) => `SelectProtocol interceptado (${rewrites} reescritas)`,
+        statusHookedPaused: (rewrites: number) =>
+            `SelectProtocol interceptado (${rewrites} reescritas — pausado: configuração inválida)`,
         statusNotHooked: (error?: string | null) => `Ainda não interceptado${error ? `: ${error}` : " (procurando...)"}`,
     },
 } as const;
@@ -168,7 +173,11 @@ const settings = phoenix.settings.define({
             try {
                 const status = JSON.parse(raw) as NativeStatus;
                 if (status.hooked) {
-                    phoenix.ui.toast(t("statusHooked", status.rewrites ?? 0));
+                    const msg =
+                        status.configValid === false
+                            ? t("statusHookedPaused", status.rewrites ?? 0)
+                            : t("statusHooked", status.rewrites ?? 0);
+                    phoenix.ui.toast(msg);
                 } else {
                     phoenix.ui.toast(t("statusNotHooked", status.error));
                 }
@@ -425,12 +434,27 @@ function syncNativeConfig(): void {
 
     // Always push current values so an invalid setting disables spoofing in the
     // native library instead of silently falling back to defaults or stale state.
-    const reply = phoenix.native.call(
-        nativeLibId,
-        "vgb_configure",
-        JSON.stringify({ subnets, portRange })
-    );
-    phoenix.log.debug("vgb_configure reply:", reply);
+    try {
+        const reply = phoenix.native.call(
+            nativeLibId,
+            "vgb_configure",
+            JSON.stringify({ subnets, portRange })
+        );
+        if (reply) {
+            try {
+                const parsed = JSON.parse(reply) as { ok?: boolean };
+                if (parsed.ok === false) {
+                    phoenix.log.warn("Native spoofing paused due to invalid config:", reply);
+                    return;
+                }
+            } catch {
+                // Non-JSON reply; fall through to debug log.
+            }
+        }
+        phoenix.log.debug("vgb_configure reply:", reply);
+    } catch (err) {
+        phoenix.log.warn("vgb_configure call failed:", err);
+    }
 }
 
 function resolveNativeArtifact(): NativeArtifact | null {
@@ -480,6 +504,19 @@ async function loadNative({ silentIfIncomplete = false } = {}): Promise<void> {
     const artifactKey = `${artifact.url}#${artifact.sha256}`;
     if (nativeLibId !== null && loadedArtifactKey === artifactKey) {
         return;
+    }
+
+    // If switching to a different native library mid-session, unhook the previous
+    // one first so ShadowHook allows the new library to install its detour.
+    if (nativeLibId !== null) {
+        try {
+            const reply = phoenix.native.call(nativeLibId, "vgb_unhook");
+            phoenix.log.debug("vgb_unhook reply:", reply);
+        } catch (err) {
+            phoenix.log.warn("Failed to unhook previous native library:", err);
+        }
+        nativeLibId = null;
+        loadedArtifactKey = null;
     }
 
     const seq = ++loadSeq;

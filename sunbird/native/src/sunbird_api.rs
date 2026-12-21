@@ -1,6 +1,7 @@
 //! Exact C ABI for Sunbird's native plugin interface (`crates/runtime/src/native.rs`).
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// ABI version expected from Sunbird (`crates/runtime/src/native.rs::ABI_VERSION`).
 pub const ABI_VERSION: u32 = 1;
@@ -128,21 +129,32 @@ impl SunbirdApi {
         }
     }
 
-    /// Installs an inline hook via Sunbird's ShadowHook and returns the original trampoline.
-    pub unsafe fn install_hook(&self, target: usize, detour: usize) -> Result<usize, i32> {
-        let mut original: *mut c_void = std::ptr::null_mut();
+    /// Installs an inline hook via Sunbird's ShadowHook, populating `original_slot`
+    /// atomically before the jump is written into `target`.
+    pub unsafe fn install_hook(
+        &self,
+        target: usize,
+        detour: usize,
+        original_slot: &AtomicPtr<c_void>,
+    ) -> Result<(), i32> {
         let rc = unsafe {
             (self.hook)(
                 self.context,
                 target as *mut c_void,
                 detour as *mut c_void,
-                &raw mut original,
+                original_slot.as_ptr(),
             )
         };
-        if rc == 0 && !original.is_null() {
-            Ok(original as usize)
+        if rc == 0 && !original_slot.load(Ordering::Acquire).is_null() {
+            Ok(())
         } else {
             Err(rc)
         }
+    }
+
+    /// Removes an inline hook previously installed on `target`.
+    pub unsafe fn remove_hook(&self, target: usize) -> Result<(), i32> {
+        let rc = unsafe { (self.unhook)(self.context, target as *mut c_void) };
+        if rc == 0 { Ok(()) } else { Err(rc) }
     }
 }

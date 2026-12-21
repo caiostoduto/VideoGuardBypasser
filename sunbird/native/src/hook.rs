@@ -11,18 +11,19 @@
 //! `experiments`, etc.) untouched.
 
 use std::cell::RefCell;
+use std::ffi::c_void;
 use std::net::Ipv4Addr;
 use std::panic::{self, AssertUnwindSafe};
 use std::slice;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
+use std::sync::{Mutex, RwLock};
 
 use crate::config::Config;
 use crate::locate::SelectProtocolUdp;
 use crate::sunbird_api::SunbirdApi;
 
-static API: OnceLock<SunbirdApi> = OnceLock::new();
-static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+static API: RwLock<Option<SunbirdApi>> = RwLock::new(None);
+static ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static LAYOUT: RwLock<Option<SelectProtocolUdp>> = RwLock::new(None);
 static CONFIG: RwLock<Option<Config>> = RwLock::new(None);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
@@ -42,7 +43,13 @@ struct RewriteIo {
 }
 
 pub fn set_api(api: SunbirdApi) {
-    let _ = API.set(api);
+    if let Ok(mut guard) = API.write() {
+        *guard = Some(api);
+    }
+}
+
+fn get_api() -> Option<SunbirdApi> {
+    API.read().ok().and_then(|g| *g)
 }
 
 pub fn set_config(cfg: Config) {
@@ -58,22 +65,52 @@ pub fn set_error(msg: impl Into<String>) {
 }
 
 pub fn clear_state() {
+    // Disable rewriting immediately, but intentionally keep `ORIGINAL` intact:
+    // Sunbird invokes `sunbird_native_unload()` *before* detaching hooks, so any
+    // concurrent thread entering `detour_trampoline` during teardown must still
+    // tail-jump to the valid original trampoline rather than null.
     ACTIVE_FLAG.store(false, Ordering::Release);
-    ORIGINAL.store(0, Ordering::Release);
     if let Ok(mut guard) = LAYOUT.write() {
         *guard = None;
     }
+    if let Ok(mut guard) = API.write() {
+        *guard = None;
+    }
+}
+
+/// Actively removes the installed inline hook via `SunbirdApi::unhook` and clears state.
+/// Returns `Ok(true)` if a hook was removed, `Ok(false)` if none was installed.
+pub fn unhook_active() -> Result<bool, String> {
+    ACTIVE_FLAG.store(false, Ordering::Release);
+    let layout = LAYOUT.read().ok().and_then(|g| *g);
+    let api = get_api();
+
+    let result = match (api, layout) {
+        (Some(api), Some(layout)) => unsafe { api.remove_hook(layout.builder) }
+            .map(|()| true)
+            .map_err(|rc| format!("SunbirdApi::unhook failed with code {rc}")),
+        _ => Ok(false),
+    };
+
+    clear_state();
+    result
 }
 
 pub fn status_json() -> String {
     let hooked = ACTIVE_FLAG.load(Ordering::Acquire);
     let rewrites = REWRITE_COUNT.load(Ordering::Relaxed);
+    let config_valid = CONFIG
+        .read()
+        .ok()
+        .and_then(|g| g.as_ref().map(|c| c.total_addresses > 0 && c.ports.is_some()))
+        .unwrap_or(false);
     let error = LAST_ERROR.lock().ok().and_then(|g| g.clone());
     let layout = LAYOUT.read().ok().and_then(|g| *g);
 
     serde_json::json!({
         "hooked": hooked,
         "rewrites": rewrites,
+        "configValid": config_valid,
         "layout": layout,
         "error": error,
     })
@@ -83,10 +120,9 @@ pub fn status_json() -> String {
 /// Installs the inline detour on `layout.builder` via Sunbird's ShadowHook.
 pub fn install(api: &SunbirdApi, layout: SelectProtocolUdp) -> Result<(), String> {
     let detour_addr = detour_trampoline as *const () as usize;
-    let orig = unsafe { api.install_hook(layout.builder, detour_addr) }
+    unsafe { api.install_hook(layout.builder, detour_addr, &ORIGINAL) }
         .map_err(|rc| format!("SunbirdApi::hook failed with code {rc}"))?;
 
-    ORIGINAL.store(orig, Ordering::Release);
     if let Ok(mut guard) = LAYOUT.write() {
         *guard = Some(layout);
     }
@@ -100,7 +136,7 @@ pub fn install(api: &SunbirdApi, layout: SelectProtocolUdp) -> Result<(), String
 /// Called by `detour_trampoline` to inspect and optionally rewrite `(ptr, len, port)`.
 /// Always returns the original trampoline address to tail-jump to.
 extern "C" fn rewrite_udp_args(io: *mut RewriteIo) -> usize {
-    let orig = ORIGINAL.load(Ordering::Acquire);
+    let orig = ORIGINAL.load(Ordering::Acquire) as usize;
     if io.is_null() {
         return orig;
     }
@@ -113,6 +149,9 @@ extern "C" fn rewrite_udp_args(io: *mut RewriteIo) -> usize {
 }
 
 unsafe fn try_rewrite(io: &mut RewriteIo) {
+    if !ACTIVE_FLAG.load(Ordering::Acquire) {
+        return;
+    }
     if io.ptr == 0 || !(7..=15).contains(&io.len) {
         return;
     }
@@ -153,7 +192,7 @@ unsafe fn try_rewrite(io: &mut RewriteIo) {
     io.port = usize::from(spoof_port);
 
     REWRITE_COUNT.fetch_add(1, Ordering::Relaxed);
-    if let Some(api) = API.get() {
+    if let Some(api) = get_api() {
         api.info(&format!(
             "SelectProtocol UDP rewritten: {orig_str}:{orig_port} -> {spoof_ip}:{spoof_port}"
         ));
@@ -236,4 +275,121 @@ unsafe extern "C" fn detour_trampoline() {
         "jmp r11",
         rewrite = sym rewrite_udp_args,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn make_io(ip: &str, port: u16) -> RewriteIo {
+        RewriteIo {
+            ptr: ip.as_ptr() as usize,
+            len: ip.len(),
+            port: usize::from(port),
+        }
+    }
+
+    #[test]
+    fn try_rewrite_rewrites_valid_ipv4_when_active() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        set_config(Config::from_strings("190.98.192.0/18", "10000-20000"));
+        ACTIVE_FLAG.store(true, Ordering::Release);
+
+        let ip = "177.12.34.56";
+        let mut io = make_io(ip, 51234);
+        unsafe { try_rewrite(&mut io) };
+
+        let rewritten = unsafe {
+            std::str::from_utf8(slice::from_raw_parts(io.ptr as *const u8, io.len)).unwrap()
+        };
+        let parsed: Ipv4Addr = rewritten.parse().unwrap();
+        assert_eq!(parsed.octets()[0], 190);
+        assert_eq!(parsed.octets()[1], 98);
+        assert!((10000..=20000).contains(&(io.port as u16)));
+
+        clear_state();
+    }
+
+    #[test]
+    fn try_rewrite_skips_when_inactive() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        set_config(Config::from_strings("190.98.192.0/18", "10000-20000"));
+        ACTIVE_FLAG.store(false, Ordering::Release);
+
+        let ip = "177.12.34.56";
+        let mut io = make_io(ip, 51234);
+        let orig_ptr = io.ptr;
+        unsafe { try_rewrite(&mut io) };
+
+        assert_eq!(io.ptr, orig_ptr);
+        assert_eq!(io.len, ip.len());
+        assert_eq!(io.port, 51234);
+    }
+
+    #[test]
+    fn try_rewrite_skips_non_ipv4_and_zero_port() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        set_config(Config::from_strings("190.98.192.0/18", "10000-20000"));
+        ACTIVE_FLAG.store(true, Ordering::Release);
+
+        let non_ip = "not.an.ip.v4";
+        let mut io1 = make_io(non_ip, 51234);
+        let orig_ptr1 = io1.ptr;
+        unsafe { try_rewrite(&mut io1) };
+        assert_eq!(io1.ptr, orig_ptr1);
+        assert_eq!(io1.port, 51234);
+
+        let ip = "177.12.34.56";
+        let mut io2 = make_io(ip, 0);
+        let orig_ptr2 = io2.ptr;
+        unsafe { try_rewrite(&mut io2) };
+        assert_eq!(io2.ptr, orig_ptr2);
+        assert_eq!(io2.port, 0);
+
+        clear_state();
+    }
+
+    #[test]
+    fn try_rewrite_skips_when_config_invalid() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        set_config(Config::from_strings("not-a-cidr", "10000-20000"));
+        ACTIVE_FLAG.store(true, Ordering::Release);
+
+        let ip = "177.12.34.56";
+        let mut io = make_io(ip, 51234);
+        let orig_ptr = io.ptr;
+        unsafe { try_rewrite(&mut io) };
+
+        assert_eq!(io.ptr, orig_ptr);
+        assert_eq!(io.port, 51234);
+
+        clear_state();
+    }
+
+    #[test]
+    fn clear_state_preserves_original_pointer() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let sentinel = 0x1234_5678_usize as *mut c_void;
+        ORIGINAL.store(sentinel, Ordering::Release);
+        ACTIVE_FLAG.store(true, Ordering::Release);
+
+        clear_state();
+
+        assert!(!ACTIVE_FLAG.load(Ordering::Acquire));
+        assert_eq!(ORIGINAL.load(Ordering::Acquire), sentinel);
+    }
+
+    #[test]
+    fn status_json_reports_config_validity() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        set_config(Config::from_strings("190.98.192.0/18", "10000-20000"));
+        let valid: serde_json::Value = serde_json::from_str(&status_json()).unwrap();
+        assert_eq!(valid["configValid"], serde_json::Value::Bool(true));
+
+        set_config(Config::from_strings("bad", "10000-20000"));
+        let invalid: serde_json::Value = serde_json::from_str(&status_json()).unwrap();
+        assert_eq!(invalid["configValid"], serde_json::Value::Bool(false));
+    }
 }
