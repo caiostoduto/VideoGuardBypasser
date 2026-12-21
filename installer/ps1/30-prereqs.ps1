@@ -1,4 +1,4 @@
-﻿# ── Process, fetch, checksum & Git helpers ────────────────────────────────────
+# ── Process, fetch, checksum & Git helpers ────────────────────────────────────
 function Find-App([string]$Name) {
     $c = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($c) { return $c.Source }

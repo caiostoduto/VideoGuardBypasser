@@ -1,4 +1,4 @@
-﻿# ── Output & interaction helpers ──────────────────────────────────────────────
+# ── Output & interaction helpers ──────────────────────────────────────────────
 function Write-Line([string]$Symbol, [ConsoleColor]$Color, [string]$Text, [string]$Note = '') {
     Write-Host -NoNewline '  '
     Write-Host -NoNewline $Symbol -ForegroundColor $Color

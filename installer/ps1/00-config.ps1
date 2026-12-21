@@ -1,4 +1,4 @@
-﻿# ──────────────────────────────────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────────────────────────
 #  Vencord + VideoGuardBypasser installer (Windows PowerShell / PowerShell 7)
 #  Instalador do Vencord + VideoGuardBypasser (Windows PowerShell / PowerShell 7)
 #  Author / Autor: Caio Stoduto

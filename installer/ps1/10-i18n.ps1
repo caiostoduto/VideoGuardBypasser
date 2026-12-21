@@ -1,4 +1,4 @@
-﻿# ── Language & state ──────────────────────────────────────────────────────────
+# ── Language & state ──────────────────────────────────────────────────────────
 if (-not $Language) {
     $Language = @($env:VG_LANG, $env:LC_ALL, $env:LC_MESSAGES, $env:LANG,
                   [Globalization.CultureInfo]::CurrentUICulture.Name) |

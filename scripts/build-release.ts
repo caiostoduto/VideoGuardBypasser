@@ -198,10 +198,10 @@ function main(): void {
     chmodSync(shOut, 0o755);
 
     const ps1Out = join(opts.outDir, "install.ps1");
-    // Prepend UTF-8 BOM so Windows PowerShell 5.1 decodes Unicode box/accent characters as UTF-8.
+    // Keep UTF-8 without BOM so `irm ... | iex` does not see a leading U+FEFF token.
     writeFileSync(
         ps1Out,
-        `\uFEFF${bundleModules(join(ROOT, "installer", "ps1"), ".ps1", installerTokens)}`,
+        bundleModules(join(ROOT, "installer", "ps1"), ".ps1", installerTokens),
         "utf8",
     );
 

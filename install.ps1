@@ -1,4 +1,4 @@
-﻿# Deprecated stub kept so old raw.githubusercontent.com links show a helpful message
+# Deprecated stub kept so old raw.githubusercontent.com links show a helpful message
 # instead of failing with a 404.
 # Author / Autor: Caio Stoduto
 # Repository / Repositório: https://github.com/caiostoduto/VideoGuardBypasser

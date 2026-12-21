@@ -1,4 +1,4 @@
-﻿# ── Versions, Node.js & pnpm ──────────────────────────────────────────────────
+# ── Versions, Node.js & pnpm ──────────────────────────────────────────────────
 # -1 (A<B), 0 (A=B), 1 (A>B); ignores pre-release suffixes
 function Compare-Version([string]$A, [string]$B) {
     $l = @((($A -split '[-+]')[0]).Split('.'))
