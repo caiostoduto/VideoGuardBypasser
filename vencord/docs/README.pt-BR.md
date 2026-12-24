@@ -24,7 +24,7 @@ Em vez de gravar overrides persistentes no `ApexExperimentStore`, o plugin aplic
 
 ### 2. Lado servidor (`selectProtocol`)
 
-O segundo patch intercepta o método `selectProtocol` no módulo do WebSocket de voz ([vencord/index.ts](/vencord/index.ts#L211-L219)) e delega para `onSelectProtocol` ([vencord/index.ts](/vencord/index.ts#L238-L263)):
+O segundo patch intercepta o método `selectProtocol` no módulo do WebSocket de voz ([vencord/index.ts](/vencord/index.ts#L211-L219)) e delega para `onSelectProtocol` ([vencord/index.ts](/vencord/index.ts#L238-L264)):
 
 - Quando `protocol === "udp"`, seleciona um IPv4 aleatório de forma uniforme entre todas as sub-redes CIDR configuradas em **Subnets** (excluindo endereço de rede e broadcast para prefixos `≤ /30`) e uma porta aleatória dentro de **Port range**.
 - Caso **Subnets** ou **Port range** seja inválido, exibe uma notificação de erro (uma vez por valor inválido distinto) e retorna `data` sem alterações, sem usar fallback silencioso.

@@ -236,7 +236,8 @@ export default definePlugin({
      * @returns The updated connection data
      */
     onSelectProtocol(_sock: unknown, protocol: string, data: Record<string, unknown>) {
-        logger.debug("onSelectProtocol (before): ", protocol, data);
+        // Never log `data`: it holds the user's real public IP, and users paste these logs into bug reports.
+        logger.debug("onSelectProtocol:", protocol);
         if (protocol !== "udp") return data;
 
         const address = randomIpFromSubnets(settings.store.subnets);
@@ -258,7 +259,7 @@ export default definePlugin({
         const port = randomInt(portRange.min, portRange.max);
         const updated = { ...data, address, port };
 
-        logger.debug("onSelectProtocol (after): ", updated);
+        logger.debug("onSelectProtocol rewritten to:", `${address}:${port}`);
         return updated;
     }
 });

@@ -24,7 +24,7 @@ Instead of writing persistent overrides into `ApexExperimentStore`, the plugin p
 
 ### 2. Server-side (`selectProtocol`)
 
-The second patch hooks `selectProtocol` inside Discord's voice WebSocket module ([vencord/index.ts](/vencord/index.ts#L211-L219)) and delegates to `onSelectProtocol` ([vencord/index.ts](/vencord/index.ts#L238-L263)):
+The second patch hooks `selectProtocol` inside Discord's voice WebSocket module ([vencord/index.ts](/vencord/index.ts#L211-L219)) and delegates to `onSelectProtocol` ([vencord/index.ts](/vencord/index.ts#L238-L264)):
 
 - When `protocol === "udp"`, picks a uniformly random IPv4 address across all configured CIDR **Subnets** (excluding network and broadcast addresses for prefixes `≤ /30`) and a random port within **Port range**.
 - If **Subnets** or **Port range** is invalid, displays an error notification (deduplicated per distinct bad value) and returns `data` unmodified with no silent fallback.
