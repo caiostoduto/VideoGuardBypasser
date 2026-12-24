@@ -91,6 +91,7 @@ let currentLocale: Locale = DEFAULT_LOCALE;
 let nativeLibId: number | null = null;
 let loadedArtifactKey: string | null = null;
 let loadSeq = 0;
+let loadQueue: Promise<void> = Promise.resolve();
 let unloaded = false;
 const lastReportedValue = new Map<string, string>();
 
@@ -479,8 +480,20 @@ function resolveNativeArtifact(): NativeArtifact | null {
     return null;
 }
 
-async function loadNative({ silentIfIncomplete = false } = {}): Promise<void> {
-    if (unloaded) return;
+/**
+ * Queues a load of the currently configured native library. Loads run one at a
+ * time: Sunbird keeps a library live (and hooked) once loaded, so each load must
+ * know the previous one's id to unhook it before installing its own detour.
+ */
+function loadNative({ silentIfIncomplete = false } = {}): Promise<void> {
+    const seq = ++loadSeq;
+    loadQueue = loadQueue.then(() => runLoad(seq, silentIfIncomplete));
+    return loadQueue;
+}
+
+async function runLoad(seq: number, silentIfIncomplete: boolean): Promise<void> {
+    // Skip if a newer request is already queued; it will read the latest settings.
+    if (unloaded || seq !== loadSeq) return;
 
     if (!phoenix.native) {
         if (!silentIfIncomplete) {
@@ -519,17 +532,17 @@ async function loadNative({ silentIfIncomplete = false } = {}): Promise<void> {
         loadedArtifactKey = null;
     }
 
-    const seq = ++loadSeq;
     try {
         const id = await phoenix.native.load(artifact.url, artifact.sha256);
-        if (unloaded || seq !== loadSeq) return;
+        if (unloaded) return;
 
+        // Record the id even if a newer request is queued, so that it can unhook this library.
         nativeLibId = id;
         loadedArtifactKey = artifactKey;
         phoenix.log.info("Loaded native library, id =", nativeLibId);
         syncNativeConfig();
     } catch (err) {
-        if (unloaded || seq !== loadSeq) return;
+        if (unloaded) return;
         phoenix.log.error("Failed to load native library:", err);
     }
 }

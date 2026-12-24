@@ -6,8 +6,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
-pub const DEFAULT_SUBNETS: &str = "190.98.192.0/18";
-pub const DEFAULT_PORT_RANGE: &str = "10000-20000";
 const MIN_VALID_PORT: u16 = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,12 +25,6 @@ pub struct Config {
     pub ranges: Vec<AddressRange>,
     pub total_addresses: u64,
     pub ports: Option<PortRange>,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self::from_strings(DEFAULT_SUBNETS, DEFAULT_PORT_RANGE)
-    }
 }
 
 #[derive(Deserialize)]
@@ -76,12 +68,33 @@ impl Config {
     }
 }
 
+/// Parses a run of 1 to `max_len` ASCII digits. Unlike `str::parse`, rejects a leading `+`.
+fn parse_digits(input: &str, max_len: usize) -> Option<u32> {
+    if input.is_empty() || input.len() > max_len || !input.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    input.parse().ok()
+}
+
+/// Parses a dotted-quad address, reading octets as decimal even with leading zeros.
+/// `Ipv4Addr::from_str` rejects those, but both TypeScript plugins accept them.
+fn parse_ipv4(input: &str) -> Option<Ipv4Addr> {
+    let mut parts = input.split('.');
+    let mut octets = [0_u8; 4];
+    for octet in &mut octets {
+        *octet = parse_digits(parts.next()?, 3)?.try_into().ok()?;
+    }
+    parts.next().is_none().then(|| Ipv4Addr::from(octets))
+}
+
 /// Parses a CIDR block into the range of usable host addresses.
+/// Must accept exactly what `isValidCidr` in `video-guard-bypasser.ts` accepts,
+/// so that every rejected value also shows the user an error.
 /// Network and broadcast addresses are excluded, except for /31 and /32 blocks.
 pub fn parse_cidr(cidr: &str) -> Option<AddressRange> {
     let (ip_str, prefix_str) = cidr.split_once('/')?;
-    let ip: Ipv4Addr = ip_str.parse().ok()?;
-    let prefix: u32 = prefix_str.parse().ok()?;
+    let ip: Ipv4Addr = parse_ipv4(ip_str)?;
+    let prefix = parse_digits(prefix_str, 2)?;
     if prefix > 32 {
         return None;
     }
@@ -113,8 +126,8 @@ pub fn parse_subnets(input: &str) -> Vec<AddressRange> {
 
 pub fn parse_port_range(input: &str) -> Option<PortRange> {
     let (a, b) = input.trim().split_once('-')?;
-    let first: u16 = a.trim().parse().ok()?;
-    let second: u16 = b.trim().parse().ok()?;
+    let first: u16 = parse_digits(a.trim(), usize::MAX)?.try_into().ok()?;
+    let second: u16 = parse_digits(b.trim(), usize::MAX)?.try_into().ok()?;
     if first < MIN_VALID_PORT || second < MIN_VALID_PORT {
         return None;
     }
@@ -170,6 +183,29 @@ mod tests {
     }
 
     #[test]
+    fn cidr_syntax_matches_typescript_plugins() {
+        assert_eq!(parse_cidr("190.098.192.0/18"), parse_cidr("190.98.192.0/18"));
+        assert!(parse_cidr("190.098.192.0/18").is_some());
+        assert_eq!(parse_cidr("1.2.3.4/08"), parse_cidr("1.2.3.4/8"));
+
+        for bad in [
+            "190.98.192.0/+18",
+            "+190.98.192.0/18",
+            "190.98.192.0/018",
+            "0190.98.192.0/18",
+            "190.98.192.0/33",
+            "256.0.0.0/8",
+            "1.2.3/8",
+            "1.2.3.4.5/8",
+            "1.2..4/8",
+            "1.2.3.4/",
+            "1.2.3.4",
+        ] {
+            assert_eq!(parse_cidr(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn port_range_normalizes_order_and_validates_bounds() {
         assert_eq!(
             parse_port_range("20000 - 10000"),
@@ -179,6 +215,8 @@ mod tests {
             })
         );
         assert_eq!(parse_port_range("80-10000"), None);
+        assert_eq!(parse_port_range("10000-65536"), None);
+        assert_eq!(parse_port_range("+10000-20000"), None);
         assert_eq!(parse_port_range("invalid"), None);
     }
 

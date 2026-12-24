@@ -58,6 +58,13 @@ pub fn set_config(cfg: Config) {
     }
 }
 
+/// Drops the active config, so nothing is rewritten until `set_config` runs.
+pub fn clear_config() {
+    if let Ok(mut guard) = CONFIG.write() {
+        *guard = None;
+    }
+}
+
 pub fn set_error(msg: impl Into<String>) {
     if let Ok(mut guard) = LAST_ERROR.lock() {
         *guard = Some(msg.into());
@@ -192,9 +199,11 @@ unsafe fn try_rewrite(io: &mut RewriteIo) {
     io.port = usize::from(spoof_port);
 
     REWRITE_COUNT.fetch_add(1, Ordering::Relaxed);
+    // Never log the original endpoint: it is the user's real public IP, and
+    // users paste these logs into bug reports.
     if let Some(api) = get_api() {
         api.info(&format!(
-            "SelectProtocol UDP rewritten: {orig_str}:{orig_port} -> {spoof_ip}:{spoof_port}"
+            "SelectProtocol UDP rewritten to {spoof_ip}:{spoof_port}"
         ));
     }
 }
@@ -359,6 +368,22 @@ mod tests {
 
         let ip = "177.12.34.56";
         let mut io = make_io(ip, 51234);
+        let orig_ptr = io.ptr;
+        unsafe { try_rewrite(&mut io) };
+
+        assert_eq!(io.ptr, orig_ptr);
+        assert_eq!(io.port, 51234);
+
+        clear_state();
+    }
+
+    #[test]
+    fn try_rewrite_skips_until_configured() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        clear_config();
+        ACTIVE_FLAG.store(true, Ordering::Release);
+
+        let mut io = make_io("177.12.34.56", 51234);
         let orig_ptr = io.ptr;
         unsafe { try_rewrite(&mut io) };
 

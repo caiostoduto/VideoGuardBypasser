@@ -8,6 +8,7 @@ mod sunbird_api;
 use std::ffi::c_void;
 use std::slice;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use phoenix_hook::image::Image;
@@ -22,6 +23,14 @@ const CACHE_KEY: &str = "select_protocol_udp_v2";
 /// Monotonic generation bumped on every init and unload so a slow background
 /// locator thread can never install a stale hook after the plugin unloads or reloads.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Held while installing or removing the hook, so that checking `GENERATION` and
+/// installing is one step as far as unload and `vgb_unhook` are concerned.
+static LIFECYCLE: Mutex<()> = Mutex::new(());
+
+fn lock_lifecycle() -> MutexGuard<'static, ()> {
+    LIFECYCLE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn next_generation() -> u64 {
     GENERATION.fetch_add(1, Ordering::AcqRel) + 1
@@ -45,9 +54,12 @@ pub unsafe extern "C" fn sunbird_native_init(api: *const SunbirdApi) -> i32 {
         return -2;
     }
 
+    let _lifecycle = lock_lifecycle();
     let generation = next_generation();
     hook::set_api(api);
-    hook::set_config(Config::default());
+    // The hook may go live below, before the JS plugin calls `vgb_configure`.
+    // Rewrite nothing until then rather than assuming the default settings.
+    hook::clear_config();
 
     // Fast path: if we already located SelectProtocol on this Discord build,
     // Sunbird returns the cached JSON with addresses rebased to this run's ASLR slide.
@@ -82,6 +94,7 @@ pub unsafe extern "C" fn sunbird_native_init(api: *const SunbirdApi) -> i32 {
 /// removes all hooks installed by this library.
 #[unsafe(no_mangle)]
 pub extern "C" fn sunbird_native_unload() {
+    let _lifecycle = lock_lifecycle();
     next_generation();
     hook::clear_state();
 }
@@ -150,8 +163,12 @@ pub unsafe extern "C" fn vgb_unhook(
     reply: Reply,
     slot: *mut c_void,
 ) {
-    next_generation();
-    let msg = match hook::unhook_active() {
+    let result = {
+        let _lifecycle = lock_lifecycle();
+        next_generation();
+        hook::unhook_active()
+    };
+    let msg = match result {
         Ok(unhooked) => serde_json::json!({ "ok": true, "unhooked": unhooked }).to_string(),
         Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
     };
@@ -204,6 +221,7 @@ fn locate_and_install(api: SunbirdApi, generation: u64) {
         }
     };
 
+    let _lifecycle = lock_lifecycle();
     if !is_current_generation(generation) {
         return;
     }
