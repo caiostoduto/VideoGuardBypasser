@@ -11,6 +11,7 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     rmSync,
     symlinkSync,
@@ -18,6 +19,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { ROOT } from "./build-release.ts";
 
 interface ScenarioResult {
@@ -208,6 +210,16 @@ function main(): void {
         }
 
         const okSh = join(distOk, "install.sh");
+        // Serve the plugin from the local bundle: the published asset for `tag` stops
+        // matching the bundled SHA-256 as soon as vencord/index.ts changes.
+        writeFileSync(
+            okSh,
+            readFileSync(okSh, "utf8").replace(
+                /^PLUGIN_URL=.*/m,
+                () => `PLUGIN_URL="${pathToFileURL(join(distOk, "vencord-index.ts")).href}"`,
+            ),
+            "utf8",
+        );
         const sh404 = join(dist404, "install.sh");
         const badShaSh = join(distOk, "install-badsha.sh");
         writeFileSync(
@@ -229,6 +241,7 @@ function main(): void {
             name: string,
             run: () => { status: number | null; output: string } | null,
             expectPattern: RegExp,
+            extraCheck: () => boolean = () => true,
         ): void => {
             console.log(`\n════════════════════════════════════════════════════════════`);
             console.log(`  TEST: ${name}`);
@@ -242,12 +255,12 @@ function main(): void {
             // Strip terminal clear-screen/scrollback sequences so earlier test outputs stay visible.
             const printable = res.output.replace(/\x1b\[(?:H|2J|3J)/g, "");
             console.log(printable.trimEnd());
-            const passed = res.status !== 0 && expectPattern.test(clean);
+            const passed = res.status !== 0 && expectPattern.test(clean) && extraCheck();
             results.push({ name, passed, exitCode: res.status });
             console.log(
                 passed
                     ? `\n  [PASS] exited ${res.status} with expected error`
-                    : `\n  [FAIL] exited ${res.status}, pattern ${expectPattern} not matched`,
+                    : `\n  [FAIL] exited ${res.status}, pattern ${expectPattern} not matched or extra check failed`,
             );
         };
 
@@ -336,6 +349,8 @@ function main(): void {
             "7. Plugin SHA-256 mismatch",
             () => runDetached(badShaSh, ["--lang", lang, "--vencord-dir", dirBadSha], baseEnv),
             /SHA-256 mismatch/i,
+            // The rejected file must not be left where a later build would compile it.
+            () => readdirSync(join(dirBadSha, "src", "userplugins", "videoGuardBypasser")).length === 0,
         );
 
         // Case 8: Non-interactive terminal at Build target prompt
@@ -358,6 +373,28 @@ function main(): void {
             "9. pnpm build failure (log box)",
             () => runWithPtyInput(okSh, ["--lang", lang, "--vencord-dir", dirBadBuild], baseEnv, "1"),
             /(Vencord build failed|Falha ao compilar o Vencord)/i,
+        );
+
+        // Case 10: Option without a value (used to loop forever)
+        runCase(
+            "10. Option without a value",
+            () => runDetached(okSh, ["--lang", lang, "--vencord-dir"], baseEnv),
+            /--vencord-dir (requires a value|requer um valor)/i,
+        );
+
+        // Case 11: Relative --vencord-dir must resolve against the starting directory
+        runCase(
+            "11. Relative --vencord-dir",
+            () => {
+                const cwd = process.cwd();
+                process.chdir(tmp);
+                try {
+                    return runWithPtyInput(okSh, ["--lang", lang, "--vencord-dir", "repo-badbuild"], baseEnv, "2");
+                } finally {
+                    process.chdir(cwd);
+                }
+            },
+            /\/repo-badbuild[\s\S]*(Vencord build failed|Falha ao compilar o Vencord)/i,
         );
 
         // Summary

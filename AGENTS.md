@@ -42,7 +42,7 @@ scripts/
   build-release.ts         # Zero-dep Node 24+ release packager (bundles installers, strips Sunbird TS, emits external.json + SHA256SUMS.txt)
   dev-sunbird.ts           # Local Sunbird build + native cache installer (auto-detects sibling ../sunbird)
   sync-types.ts            # Syncs sunbird/phoenix.d.ts from the Sunbird rev pinned in sunbird/native/Cargo.toml
-  test-installer.ts        # Automated 9-scenario PTY/error-screen test harness for install.sh
+  test-installer.ts        # Automated 11-scenario PTY/error-screen test harness for install.sh
 package.json               # Dev-only tooling (typescript, @types/node) + pnpm scripts; zero runtime dependencies
 docs/
   README.{en,pt-BR}.md     # Main bilingual docs (root README.md symlinks to docs/README.pt-BR.md)

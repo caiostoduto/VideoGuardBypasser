@@ -5,6 +5,12 @@ if [ "$SHOW_HELP" -eq 1 ]; then
     show_help
     exit 0
 fi
+if [ -n "$MISSING_VALUE" ]; then
+    die "Option $MISSING_VALUE requires a value." \
+        "A opção $MISSING_VALUE requer um valor." \
+        "Run with --help to see the available options." \
+        "Execute com --help para ver as opções disponíveis."
+fi
 
 clear 2>/dev/null || true
 banner
@@ -111,9 +117,15 @@ spin_run "Installing Vencord dependencies..." "Instalando dependências do Venco
 
 download_plugin() {
     local dest="src/userplugins/$PLUGIN_NAME/index.ts"
+    local tmp="$dest.download"
+    # Only a verified file may reach $dest, where any later Vencord build would compile it
     mkdir -p "src/userplugins/$PLUGIN_NAME" \
-        && fetch_to "$PLUGIN_URL" "$dest" \
-        && verify_sha256 "$dest" "$PLUGIN_SHA256"
+        && fetch_to "$PLUGIN_URL" "$tmp" \
+        && verify_sha256 "$tmp" "$PLUGIN_SHA256" \
+        && mv -f "$tmp" "$dest" \
+        && return 0
+    rm -f "$tmp"
+    return 1
 }
 SPIN_DONE_EN="VideoGuardBypasser plugin installed" SPIN_DONE_PT="Plugin VideoGuardBypasser instalado" \
 spin_run "Downloading & verifying VideoGuardBypasser plugin..." "Baixando e verificando o plugin VideoGuardBypasser..." \
