@@ -320,20 +320,83 @@ function murmur3_32(key: string, seed = 0): number {
 const VIDEO_GUARD_HASH_UINT = murmur3_32(VIDEO_GUARD_EXPERIMENT);
 const VIDEO_GUARD_HASH_INT = VIDEO_GUARD_HASH_UINT | 0;
 const VIDEO_GUARD_HASH_STR = String(VIDEO_GUARD_HASH_UINT);
+const VIDEO_GUARD_HASH_INT_STR = String(VIDEO_GUARD_HASH_INT);
+
+const MAX_APEX_DEPTH = 6;
+const APEX_CONTAINER_KEYS = ["assignments", "evaluations", "installation", "user"] as const;
 
 // ---------------------------------------------------------------------------
 // Experiment gate interception (client-side)
 // ---------------------------------------------------------------------------
 
+function matchesVideoGuardId(id: unknown): boolean {
+    return (
+        id === VIDEO_GUARD_HASH_UINT ||
+        id === VIDEO_GUARD_HASH_INT ||
+        id === VIDEO_GUARD_HASH_STR ||
+        id === VIDEO_GUARD_HASH_INT_STR ||
+        id === VIDEO_GUARD_EXPERIMENT
+    );
+}
+
+function stripVideoGuardFromApex(node: unknown, depth = 0): boolean {
+    if (!node || typeof node !== "object" || depth > MAX_APEX_DEPTH) return false;
+    let changed = false;
+
+    if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) {
+            const entry = node[i];
+            if (Array.isArray(entry) && matchesVideoGuardId(entry[0])) {
+                node.splice(i, 1);
+                changed = true;
+                continue;
+            }
+            if (entry && typeof entry === "object") {
+                const record = entry as Record<string, unknown>;
+                const id = record.hashed_name ?? record.hash ?? record.name ?? record.experiment_name;
+                if (matchesVideoGuardId(id)) {
+                    node.splice(i, 1);
+                    changed = true;
+                    continue;
+                }
+                if (stripVideoGuardFromApex(record, depth + 1)) {
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    const record = node as Record<string, unknown>;
+    for (const key of [VIDEO_GUARD_EXPERIMENT, VIDEO_GUARD_HASH_STR, VIDEO_GUARD_HASH_INT_STR]) {
+        if (Object.prototype.hasOwnProperty.call(record, key)) {
+            delete record[key];
+            changed = true;
+        }
+    }
+
+    for (const value of Object.values(record)) {
+        if (value && typeof value === "object" && stripVideoGuardFromApex(value, depth + 1)) {
+            changed = true;
+        }
+    }
+
+    return changed;
+}
+
 /**
- * Strips or overrides `2026-08-video-guard` to disabled (-1) in both
- * Apex (`assignments` / `apex_experiments`) and legacy (`experiments`) payloads.
- * Returns true if anything was modified.
+ * Strips `2026-08-video-guard` from Apex experiment payloads (where absence
+ * falls back to the disabled default config) and disables it (-1) in legacy
+ * `experiments` arrays. Returns true if anything was modified.
  */
 function disableVideoGuardInPayload(root: unknown): boolean {
     if (!root || typeof root !== "object") return false;
     const obj = root as Record<string, unknown>;
     let changed = false;
+
+    if (obj.d && typeof obj.d === "object" && disableVideoGuardInPayload(obj.d)) {
+        changed = true;
+    }
 
     // 1. Legacy experiments array: [[hash, revision, bucket, ...], ...]
     if (Array.isArray(obj.experiments)) {
@@ -349,31 +412,17 @@ function disableVideoGuardInPayload(root: unknown): boolean {
         }
     }
 
-    // 2. Apex experiments (in READY.apex_experiments or GET /apex-experiments)
-    const apex = (obj.apex_experiments ?? obj) as Record<string, unknown>;
-    const assignments = apex && typeof apex === "object" ? apex.assignments : null;
-    if (assignments && typeof assignments === "object") {
-        for (const surface of Object.values(assignments as Record<string, unknown>)) {
-            if (!surface || typeof surface !== "object") continue;
-            const evals = (surface as Record<string, unknown>).evaluations;
-            if (!evals || typeof evals !== "object") continue;
-            const evalMap = evals as Record<string, unknown>;
+    // 2. Apex experiments inside READY / STATE_UPDATE payloads
+    if (obj.apex_experiments && typeof obj.apex_experiments === "object") {
+        if (stripVideoGuardFromApex(obj.apex_experiments)) {
+            changed = true;
+        }
+    }
 
-            for (const key of [VIDEO_GUARD_EXPERIMENT, VIDEO_GUARD_HASH_STR]) {
-                if (Object.prototype.hasOwnProperty.call(evalMap, key)) {
-                    const item = evalMap[key];
-                    if (item && typeof item === "object" && "variant_id" in item) {
-                        const record = item as Record<string, unknown>;
-                        if (record.variant_id !== DISABLED_VARIANT) {
-                            record.variant_id = DISABLED_VARIANT;
-                            changed = true;
-                        }
-                    } else {
-                        delete evalMap[key];
-                        changed = true;
-                    }
-                }
-            }
+    // 3. Direct Apex HTTP responses (e.g. GET /apex/experiments)
+    for (const key of APEX_CONTAINER_KEYS) {
+        if (obj[key] && typeof obj[key] === "object" && stripVideoGuardFromApex(obj[key])) {
+            changed = true;
         }
     }
 
@@ -389,8 +438,20 @@ phoenix.hook(phoenix.gateway.ready, {
             phoenix.log.info("Disabled 2026-08-video-guard in READY payload");
             return payload;
         }
+        phoenix.log.debug("READY payload had no active 2026-08-video-guard entry");
     },
 });
+
+if (phoenix.gateway.stateUpdate) {
+    phoenix.hook(phoenix.gateway.stateUpdate, {
+        before(payload) {
+            if (disableVideoGuardInPayload(payload)) {
+                phoenix.log.info("Disabled 2026-08-video-guard in STATE_UPDATE payload");
+                return payload;
+            }
+        },
+    });
+}
 
 const removeResponseHook = phoenix.discord.onResponse(
     { pathIncludes: "experiments" },
