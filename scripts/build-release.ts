@@ -2,13 +2,12 @@
 // Zero-dependency release packager for VideoGuardBypasser (runs natively on Node 24+).
 //
 // Usage:
-//   node scripts/build-release.ts --tag v1.0.0 [--native-dir artifacts] [--require-native] [--out dist] [--repo owner/repo]
+//   node scripts/build-release.ts --tag v2.0.0 [--out dist] [--repo owner/repo]
 
 import { createHash } from "node:crypto";
 import {
     chmodSync,
     copyFileSync,
-    existsSync,
     mkdirSync,
     readdirSync,
     readFileSync,
@@ -21,14 +20,7 @@ import { fileURLToPath } from "node:url";
 interface BuildOptions {
     tag: string;
     repo: string;
-    nativeDir: string;
-    requireNative: boolean;
     outDir: string;
-}
-
-export interface NativeArtifact {
-    url: string;
-    sha256: string;
 }
 
 interface ExternalPluginEntry {
@@ -43,21 +35,10 @@ interface ExternalPluginEntry {
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export const NATIVE_TARGETS: readonly (readonly [key: string, filename: string])[] = [
-    ["windows-x86_64", "video-guard-bypasser-windows-x86_64.dll"],
-    ["windows-arm64", "video-guard-bypasser-windows-arm64.dll"],
-    ["linux-x86_64", "video-guard-bypasser-linux-x86_64.so"],
-    ["linux-arm64", "video-guard-bypasser-linux-arm64.so"],
-    ["macos-arm64", "video-guard-bypasser-macos-arm64.dylib"],
-    ["macos-x86_64", "video-guard-bypasser-macos-x86_64.dylib"],
-];
-
 function parseArgs(argv: readonly string[]): BuildOptions {
     const opts: BuildOptions = {
         tag: "",
         repo: "caiostoduto/VideoGuardBypasser",
-        nativeDir: "",
-        requireNative: false,
         outDir: join(ROOT, "dist"),
     };
 
@@ -67,16 +48,13 @@ function parseArgs(argv: readonly string[]): BuildOptions {
         else if (arg.startsWith("--tag=")) opts.tag = arg.slice(6);
         else if (arg === "--repo" && argv[i + 1]) opts.repo = argv[++i];
         else if (arg.startsWith("--repo=")) opts.repo = arg.slice(7);
-        else if (arg === "--native-dir" && argv[i + 1]) opts.nativeDir = resolve(argv[++i]);
-        else if (arg.startsWith("--native-dir=")) opts.nativeDir = resolve(arg.slice(13));
-        else if (arg === "--require-native") opts.requireNative = true;
         else if (arg === "--out" && argv[i + 1]) opts.outDir = resolve(argv[++i]);
         else if (arg.startsWith("--out=")) opts.outDir = resolve(arg.slice(6));
         else throw new Error(`Unknown argument: ${arg}`);
     }
 
     if (!opts.tag) {
-        throw new Error("Missing required --tag <tag> argument (e.g. --tag v1.0.0)");
+        throw new Error("Missing required --tag <tag> argument (e.g. --tag v2.0.0)");
     }
     return opts;
 }
@@ -123,14 +101,10 @@ function bundleModules(
 
 /**
  * Strips TypeScript annotations from `sunbird/video-guard-bypasser.ts` using Node's
- * built-in `stripTypeScriptTypes`, injects `@version` and `NATIVE_BUILDS`, and cleans
- * up trailing whitespace left by erased declarations while preserving `// @` headers.
+ * built-in `stripTypeScriptTypes`, injects `@version`, and cleans up trailing
+ * whitespace left by erased declarations while preserving `// @` headers.
  */
-export function buildSunbirdPlugin(
-    srcPath: string,
-    version: string,
-    nativeBuilds: Record<string, NativeArtifact>,
-): string {
+export function buildSunbirdPlugin(srcPath: string, version: string): string {
     let tsSource = readFileSync(srcPath, "utf8").replace(/\r\n/g, "\n");
 
     const versionRe = /^\/\/ @version .+$/m;
@@ -138,20 +112,6 @@ export function buildSunbirdPlugin(
         throw new Error(`Missing // @version header in ${srcPath}`);
     }
     tsSource = tsSource.replace(versionRe, `// @version ${version}`);
-
-    const buildsRe = /const NATIVE_BUILDS(?:\s*:[^=]+)?\s*=\s*\{[\s\S]*?\n\};/;
-    if (!buildsRe.test(tsSource)) {
-        throw new Error(`Missing NATIVE_BUILDS block in ${srcPath}`);
-    }
-
-    const lines = Object.entries(nativeBuilds).map(
-        ([key, { url, sha256 }]) =>
-            `    ${JSON.stringify(key)}: { url: ${JSON.stringify(url)}, sha256: ${JSON.stringify(sha256)} },`
-    );
-    tsSource = tsSource.replace(
-        buildsRe,
-        `const NATIVE_BUILDS: Record<string, NativeArtifact> = {\n${lines.join("\n")}\n};`
-    );
 
     const stripped = stripTypeScriptTypes(tsSource, { mode: "strip" });
     return (
@@ -205,40 +165,14 @@ function main(): void {
         "utf8",
     );
 
-    // 3. Sunbird native binaries (if --native-dir is supplied)
-    const nativeBuilds: Record<string, NativeArtifact> = {};
-    const missingNatives: string[] = [];
-    let bundledNatives = 0;
-    for (const [key, filename] of NATIVE_TARGETS) {
-        const candidate = opts.nativeDir ? join(opts.nativeDir, filename) : "";
-        if (candidate && existsSync(candidate)) {
-            const dest = join(opts.outDir, filename);
-            if (resolve(candidate) !== resolve(dest)) {
-                copyFileSync(candidate, dest);
-            }
-            const sha256 = sha256File(dest);
-            nativeBuilds[key] = { url: `${baseUrl}/${filename}`, sha256 };
-            bundledNatives++;
-        } else {
-            missingNatives.push(`${key} (${filename})`);
-            nativeBuilds[key] = { url: "", sha256: "" };
-        }
-    }
-
-    if (opts.requireNative && missingNatives.length > 0) {
-        throw new Error(
-            `Missing required native binaries (${missingNatives.length}/${NATIVE_TARGETS.length}): ${missingNatives.join(", ")}`
-        );
-    }
-
-    // 4. Sunbird JS plugin (stripped from TypeScript)
+    // 3. Sunbird JS plugin (stripped from TypeScript)
     const sunbirdSrc = join(ROOT, "sunbird", "video-guard-bypasser.ts");
-    const sunbirdBuilt = buildSunbirdPlugin(sunbirdSrc, version, nativeBuilds);
+    const sunbirdBuilt = buildSunbirdPlugin(sunbirdSrc, version);
     const sunbirdOut = join(opts.outDir, "video-guard-bypasser.js");
     writeFileSync(sunbirdOut, sunbirdBuilt, "utf8");
     const sunbirdSha256 = sha256Buffer(Buffer.from(sunbirdBuilt, "utf8"));
 
-    // 5. Sunbird repository index (external.json — read by `owner/repo` in Sunbird Settings)
+    // 4. Sunbird repository index (external.json — read by `owner/repo` in Sunbird Settings)
     const externalIndex: ExternalPluginEntry[] = [
         {
             name: "video-guard-bypasser",
@@ -253,16 +187,14 @@ function main(): void {
     const externalOut = join(opts.outDir, "external.json");
     writeFileSync(externalOut, `${JSON.stringify(externalIndex, null, 2)}\n`, "utf8");
 
-    // 6. SHA256SUMS.txt
+    // 5. SHA256SUMS.txt
     const files = readdirSync(opts.outDir)
         .filter((f) => f !== "SHA256SUMS.txt")
         .sort();
     const sums = files.map((f) => `${sha256File(join(opts.outDir, f))}  ${f}`);
     writeFileSync(join(opts.outDir, "SHA256SUMS.txt"), `${sums.join("\n")}\n`, "utf8");
 
-    console.log(
-        `Built release ${opts.tag} into ${opts.outDir} (${files.length} assets, ${bundledNatives}/${NATIVE_TARGETS.length} native binaries).`
-    );
+    console.log(`Built release ${opts.tag} into ${opts.outDir} (${files.length} assets).`);
 }
 
 if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {

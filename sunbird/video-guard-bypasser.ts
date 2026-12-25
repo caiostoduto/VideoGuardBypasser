@@ -1,8 +1,8 @@
 // @description Educational PoC: disables the Video Guard screenshare gate and replaces the IPv4 address and port reported to the voice server.
-// @version 1.0.0
+// @version 2.0.0
 // @author Caio Stoduto
 // @platform desktop
-// @permissions gateway discord native
+// @permissions gateway gateway-send discord
 
 /*
  * VideoGuardBypasser for Sunbird (Discord Phoenix)
@@ -16,54 +16,61 @@
 
 const VIDEO_GUARD_EXPERIMENT = "2026-08-video-guard";
 const DISABLED_VARIANT = -1;
+const VOICE_OP_SELECT_PROTOCOL = 1;
 
 const CIDR_PATTERN = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/;
 const PORT_RANGE_PATTERN = /^\s*(\d+)\s*-\s*(\d+)\s*$/;
-const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
 
-const VALID_PORTS = { min: 1024, max: 65535 } as const;
+const VALID_PORTS: PortRange = { min: 1024, max: 65535 };
 const DEFAULT_SUBNETS = "190.98.192.0/18";
 const DEFAULT_PORT_RANGE = "10000-20000";
 
 const DEFAULT_LOCALE = "en";
 
-interface NativeArtifact {
-    url: string;
-    sha256: string;
+interface PortRange {
+    min: number;
+    max: number;
 }
 
-interface NativeStatus {
-    hooked?: boolean;
-    rewrites?: number;
-    configValid?: boolean;
-    error?: string | null;
+interface AddressRange {
+    first: number;
+    count: number;
 }
 
-interface SubnetInspection {
-    validCount: number;
+interface ParsedSubnets {
+    ranges: AddressRange[];
+    totalAddresses: number;
     invalid: string[];
+}
+
+interface ValidatedConfig {
+    ranges: AddressRange[];
+    totalAddresses: number;
+    portRange: PortRange;
 }
 
 const TRANSLATIONS = {
     en: {
         invalidSubnets: `No valid IPv4 CIDR subnets configured. Check the Subnets setting (default: ${DEFAULT_SUBNETS}).`,
         invalidPortRange: `Invalid port range. Use min-max with both ports from 1024 to 65535 (default: ${DEFAULT_PORT_RANGE}).`,
-        nativeNotLoaded: "Native library is not loaded. Check logs in DevTools.",
-        nativeNoResponse: "No response from native library.",
-        statusHooked: (rewrites: number) => `SelectProtocol hooked (${rewrites} rewrites)`,
-        statusHookedPaused: (rewrites: number) =>
-            `SelectProtocol hooked (${rewrites} rewrites — paused: invalid config)`,
-        statusNotHooked: (error?: string | null) => `Not hooked yet${error ? `: ${error}` : " (scanning...)"}`,
+        unsupportedSunbird:
+            "This Sunbird version lacks phoenix.voice.onSend (sunbird-tools/sunbird#1044). Update Sunbird to enable SelectProtocol spoofing.",
+        statusActive: (rewrites: number) => `SelectProtocol hook active (${rewrites} rewrites)`,
+        statusActivePaused: (rewrites: number) =>
+            `SelectProtocol hook active (${rewrites} rewrites — paused: invalid config)`,
+        statusUnsupported:
+            "Unsupported Sunbird version (requires sunbird-tools/sunbird#1044 / phoenix.voice.onSend).",
     },
     "pt-BR": {
         invalidSubnets: `Nenhuma sub-rede IPv4 CIDR válida configurada. Verifique a opção Subnets (padrão: ${DEFAULT_SUBNETS}).`,
         invalidPortRange: `Intervalo de portas inválido. Use mínimo-máximo com ambas entre 1024 e 65535 (padrão: ${DEFAULT_PORT_RANGE}).`,
-        nativeNotLoaded: "Biblioteca nativa não carregada. Verifique os logs no DevTools.",
-        nativeNoResponse: "Sem resposta da biblioteca nativa.",
-        statusHooked: (rewrites: number) => `SelectProtocol interceptado (${rewrites} reescritas)`,
-        statusHookedPaused: (rewrites: number) =>
-            `SelectProtocol interceptado (${rewrites} reescritas — pausado: configuração inválida)`,
-        statusNotHooked: (error?: string | null) => `Ainda não interceptado${error ? `: ${error}` : " (procurando...)"}`,
+        unsupportedSunbird:
+            "Esta versão do Sunbird não possui phoenix.voice.onSend (sunbird-tools/sunbird#1044). Atualize o Sunbird para ativar a reescrita de SelectProtocol.",
+        statusActive: (rewrites: number) => `Hook de SelectProtocol ativo (${rewrites} reescritas)`,
+        statusActivePaused: (rewrites: number) =>
+            `Hook de SelectProtocol ativo (${rewrites} reescritas — pausado: configuração inválida)`,
+        statusUnsupported:
+            "Versão do Sunbird não suportada (requer sunbird-tools/sunbird#1044 / phoenix.voice.onSend).",
     },
 } as const;
 
@@ -71,35 +78,20 @@ type Locale = keyof typeof TRANSLATIONS;
 type TranslationTable = typeof TRANSLATIONS[typeof DEFAULT_LOCALE];
 type TranslationKey = keyof TranslationTable;
 
-// Release artifacts for the Rust cdylib in sunbird/native/.
-// Populated automatically by scripts/build-release.ts during Releases, or
-// overridden via Custom native library URL / SHA-256 in plugin settings.
-const NATIVE_BUILDS: Record<string, NativeArtifact> = {
-    "windows-x86_64": { url: "", sha256: "" },
-    "windows-arm64": { url: "", sha256: "" },
-    "linux-x86_64": { url: "", sha256: "" },
-    "linux-arm64": { url: "", sha256: "" },
-    "macos-arm64": { url: "", sha256: "" },
-    "macos-x86_64": { url: "", sha256: "" },
-};
-
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
 
 let currentLocale: Locale = DEFAULT_LOCALE;
-let nativeLibId: number | null = null;
-let loadedArtifactKey: string | null = null;
-let loadSeq = 0;
-let loadQueue: Promise<void> = Promise.resolve();
+let voiceHookActive = false;
+let rewriteCount = 0;
+let removeVoiceSendHook: (() => void) | null = null;
 let unloaded = false;
 const lastReportedValue = new Map<string, string>();
 
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
-
-const defaultArch = phoenix.platform === "macos" ? "arm64" : "x86_64";
 
 const settings = phoenix.settings.define({
     restartNotice: {
@@ -114,7 +106,7 @@ const settings = phoenix.settings.define({
         description: `IPv4 subnets in CIDR notation, separated by spaces (default: ${DEFAULT_SUBNETS}).`,
         default: DEFAULT_SUBNETS,
         onChange() {
-            syncNativeConfig();
+            validateConfig();
         },
     },
     portRange: {
@@ -123,68 +115,25 @@ const settings = phoenix.settings.define({
         description: `Inclusive port range in min-max format, 1024-65535 (default: ${DEFAULT_PORT_RANGE}).`,
         default: DEFAULT_PORT_RANGE,
         onChange() {
-            syncNativeConfig();
-        },
-    },
-    arch: {
-        type: "select",
-        title: "CPU architecture",
-        description: "Architecture of your Discord Phoenix process (used to pick the native library).",
-        options: [
-            { value: "x86_64", label: "x86_64 (Intel / AMD)" },
-            { value: "arm64", label: "arm64 (Apple Silicon / ARM)" },
-        ],
-        default: defaultArch,
-        onChange() {
-            void loadNative({ silentIfIncomplete: true });
-        },
-    },
-    nativeUrl: {
-        type: "text",
-        title: "Custom native library URL (optional)",
-        description: "HTTPS URL to video_guard_bypasser_native (.dylib / .so / .dll). Overrides the built-in release URL.",
-        default: "",
-        onChange() {
-            void loadNative({ silentIfIncomplete: true });
-        },
-    },
-    nativeSha256: {
-        type: "text",
-        title: "Custom native library SHA-256 (optional)",
-        description: "64-character hex SHA-256 checksum matching the custom native library URL.",
-        default: "",
-        onChange() {
-            void loadNative({ silentIfIncomplete: true });
+            validateConfig();
         },
     },
     checkStatus: {
         type: "button",
-        title: "Check native hook status",
-        description: "Displays whether the SelectProtocol UDP hook is active and how many times it rewrote an endpoint.",
+        title: "Check hook status",
+        description: "Displays whether the SelectProtocol voice gateway hook is active and how many times it rewrote an endpoint.",
         onPress() {
-            if (nativeLibId === null || !phoenix.native) {
-                phoenix.ui.toast(t("nativeNotLoaded"));
+            if (!voiceHookActive) {
+                phoenix.ui.toast(t("statusUnsupported"));
                 return;
             }
-            const raw = phoenix.native.call(nativeLibId, "vgb_status");
-            if (!raw) {
-                phoenix.ui.toast(t("nativeNoResponse"));
-                return;
-            }
-            try {
-                const status = JSON.parse(raw) as NativeStatus;
-                if (status.hooked) {
-                    const msg =
-                        status.configValid === false
-                            ? t("statusHookedPaused", status.rewrites ?? 0)
-                            : t("statusHooked", status.rewrites ?? 0);
-                    phoenix.ui.toast(msg);
-                } else {
-                    phoenix.ui.toast(t("statusNotHooked", status.error));
-                }
-            } catch {
-                phoenix.ui.toast(raw);
-            }
+            const parsedSubnets = parseSubnets(settings.subnets);
+            const portRange = parsePortRange(settings.portRange);
+            const configValid = parsedSubnets.totalAddresses > 0 && portRange !== null;
+            const msg = configValid
+                ? t("statusActive", rewriteCount)
+                : t("statusActivePaused", rewriteCount);
+            phoenix.ui.toast(msg);
         },
     },
 });
@@ -227,41 +176,122 @@ function clearConfigError(setting: string): void {
 }
 
 // ---------------------------------------------------------------------------
-// CIDR & port validation
+// IPv4 CIDR & port range helpers
 // ---------------------------------------------------------------------------
 
-function isValidCidr(cidr: string): boolean {
-    const match = cidr.match(CIDR_PATTERN);
-    if (!match) return false;
-    const octets = match[1].split(".").map(Number);
-    const prefix = Number(match[2]);
-    return !octets.some((o) => o > 255) && prefix <= 32;
+function randomInt(min: number, max: number): number {
+    return min + Math.floor(Math.random() * (max - min + 1));
 }
 
-function inspectSubnets(input: string): SubnetInspection {
+function ipv4ToNumber(octets: number[]): number {
+    return octets.reduce((value, octet) => value * 256 + octet, 0);
+}
+
+function numberToIpv4(address: number): string {
+    return [24, 16, 8, 0]
+        .map((shift) => Math.floor(address / 2 ** shift) % 256)
+        .join(".");
+}
+
+/**
+ * Parses a CIDR block into the range of usable host addresses.
+ * Network and broadcast addresses are excluded, except for /31 and /32 blocks.
+ */
+function parseCidr(cidr: string): AddressRange | null {
+    const match = cidr.match(CIDR_PATTERN);
+    if (!match) return null;
+
+    const octets = match[1].split(".").map(Number);
+    const prefix = Number(match[2]);
+    if (octets.some((octet) => octet > 255) || prefix > 32) return null;
+
+    const blockSize = 2 ** (32 - prefix);
+    const network = Math.floor(ipv4ToNumber(octets) / blockSize) * blockSize;
+    const hasReservedAddresses = prefix <= 30;
+
+    return hasReservedAddresses
+        ? { first: network + 1, count: blockSize - 2 }
+        : { first: network, count: blockSize };
+}
+
+function parseSubnets(input: string): ParsedSubnets {
     const tokens = input.trim().split(/\s+/).filter(Boolean);
-    let validCount = 0;
+    const ranges: AddressRange[] = [];
     const invalid: string[] = [];
+    let totalAddresses = 0;
 
     for (const token of tokens) {
-        if (isValidCidr(token)) {
-            validCount++;
+        const range = parseCidr(token);
+        if (range) {
+            ranges.push(range);
+            totalAddresses += range.count;
         } else {
             invalid.push(token);
         }
     }
 
-    return { validCount, invalid };
+    return { ranges, totalAddresses, invalid };
+}
+
+function pickRandomIp(ranges: AddressRange[], totalAddresses: number): string {
+    let offset = Math.floor(Math.random() * totalAddresses);
+    for (const range of ranges) {
+        if (offset < range.count) return numberToIpv4(range.first + offset);
+        offset -= range.count;
+    }
+    const last = ranges[ranges.length - 1];
+    return numberToIpv4(last.first + last.count - 1);
 }
 
 function isValidPort(port: number): boolean {
     return port >= VALID_PORTS.min && port <= VALID_PORTS.max;
 }
 
-function isValidPortRange(input: string): boolean {
+/** Parses "min-max" into an ordered range, or null if malformed or out of bounds. */
+function parsePortRange(input: string): PortRange | null {
     const match = input.match(PORT_RANGE_PATTERN);
-    if (!match) return false;
-    return isValidPort(Number(match[1])) && isValidPort(Number(match[2]));
+    if (!match) return null;
+
+    const first = Number(match[1]);
+    const second = Number(match[2]);
+    if (!isValidPort(first) || !isValidPort(second)) return null;
+
+    return { min: Math.min(first, second), max: Math.max(first, second) };
+}
+
+function validateConfig(): ValidatedConfig | null {
+    const subnets = settings.subnets;
+    const portRangeInput = settings.portRange;
+
+    const parsedSubnets = parseSubnets(subnets);
+    if (parsedSubnets.invalid.length > 0) {
+        phoenix.log.warn("Ignoring invalid IPv4 CIDR subnet(s):", parsedSubnets.invalid.join(", "));
+    }
+
+    let valid = true;
+    if (parsedSubnets.totalAddresses === 0) {
+        reportConfigError("subnets", subnets, "invalidSubnets");
+        phoenix.log.error("Invalid subnets setting:", subnets);
+        valid = false;
+    } else {
+        clearConfigError("subnets");
+    }
+
+    const portRange = parsePortRange(portRangeInput);
+    if (!portRange) {
+        reportConfigError("portRange", portRangeInput, "invalidPortRange");
+        phoenix.log.error("Invalid portRange setting:", portRangeInput);
+        valid = false;
+    } else {
+        clearConfigError("portRange");
+    }
+
+    if (!valid || !portRange) return null;
+    return {
+        ranges: parsedSubnets.ranges,
+        totalAddresses: parsedSubnets.totalAddresses,
+        portRange,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -466,147 +496,43 @@ const removeResponseHook = phoenix.discord.onResponse(
 );
 
 // ---------------------------------------------------------------------------
-// Native library lifecycle & configuration
+// Voice gateway SELECT_PROTOCOL interception (server-side)
 // ---------------------------------------------------------------------------
 
-function syncNativeConfig(): void {
-    const subnets = settings.subnets;
-    const portRange = settings.portRange;
-
-    const { validCount, invalid } = inspectSubnets(subnets);
-    if (invalid.length > 0) {
-        phoenix.log.warn("Ignoring invalid IPv4 CIDR subnet(s):", invalid.join(", "));
-    }
-
-    if (validCount === 0) {
-        reportConfigError("subnets", subnets, "invalidSubnets");
-        phoenix.log.error("Invalid subnets setting:", subnets);
-    } else {
-        clearConfigError("subnets");
-    }
-
-    if (!isValidPortRange(portRange)) {
-        reportConfigError("portRange", portRange, "invalidPortRange");
-        phoenix.log.error("Invalid portRange setting:", portRange);
-    } else {
-        clearConfigError("portRange");
-    }
-
-    if (nativeLibId === null || !phoenix.native) return;
-
-    // Always push current values so an invalid setting disables spoofing in the
-    // native library instead of silently falling back to defaults or stale state.
-    try {
-        const reply = phoenix.native.call(
-            nativeLibId,
-            "vgb_configure",
-            JSON.stringify({ subnets, portRange })
-        );
-        if (reply) {
-            try {
-                const parsed = JSON.parse(reply) as { ok?: boolean };
-                if (parsed.ok === false) {
-                    phoenix.log.warn("Native spoofing paused due to invalid config:", reply);
-                    return;
-                }
-            } catch {
-                // Non-JSON reply; fall through to debug log.
-            }
+if (typeof phoenix.voice?.onSend === "function") {
+    removeVoiceSendHook = phoenix.voice.onSend(VOICE_OP_SELECT_PROTOCOL, (payload) => {
+        // Never log `payload`: it holds the user's real public IP, and users paste these logs into bug reports.
+        if (!payload || payload.protocol !== "udp" || !payload.data || typeof payload.data !== "object") {
+            return;
         }
-        phoenix.log.debug("vgb_configure reply:", reply);
-    } catch (err) {
-        phoenix.log.warn("vgb_configure call failed:", err);
-    }
+
+        const config = validateConfig();
+        if (!config) return;
+
+        const address = pickRandomIp(config.ranges, config.totalAddresses);
+        const port = randomInt(config.portRange.min, config.portRange.max);
+        rewriteCount++;
+        phoenix.log.info(`SelectProtocol UDP rewritten to ${address}:${port}`);
+
+        return {
+            ...payload,
+            data: {
+                ...payload.data,
+                address,
+                port,
+            },
+        };
+    });
+    voiceHookActive = true;
+} else {
+    phoenix.log.error(
+        "phoenix.voice.onSend is unavailable (requires sunbird-tools/sunbird#1044). Update Sunbird to enable SelectProtocol spoofing."
+    );
 }
 
-function resolveNativeArtifact(): NativeArtifact | null {
-    const customUrl = settings.nativeUrl.trim();
-    const customSha = settings.nativeSha256.trim().toLowerCase();
-    if (customUrl || customSha) {
-        if (customUrl.startsWith("https://") && SHA256_PATTERN.test(customSha)) {
-            return { url: customUrl, sha256: customSha };
-        }
-        return null;
-    }
-
-    const key = `${phoenix.platform}-${settings.arch}`;
-    const preset = NATIVE_BUILDS[key];
-    if (
-        preset &&
-        preset.url.startsWith("https://") &&
-        SHA256_PATTERN.test(preset.sha256)
-    ) {
-        return { url: preset.url, sha256: preset.sha256.toLowerCase() };
-    }
-    return null;
-}
-
-/**
- * Queues a load of the currently configured native library. Loads run one at a
- * time: Sunbird keeps a library live (and hooked) once loaded, so each load must
- * know the previous one's id to unhook it before installing its own detour.
- */
-function loadNative({ silentIfIncomplete = false } = {}): Promise<void> {
-    const seq = ++loadSeq;
-    loadQueue = loadQueue.then(() => runLoad(seq, silentIfIncomplete));
-    return loadQueue;
-}
-
-async function runLoad(seq: number, silentIfIncomplete: boolean): Promise<void> {
-    // Skip if a newer request is already queued; it will read the latest settings.
-    if (unloaded || seq !== loadSeq) return;
-
-    if (!phoenix.native) {
-        if (!silentIfIncomplete) {
-            phoenix.log.warn(
-                "phoenix.native is not available yet. Accept the native-code permission prompt in Sunbird Settings to enable SelectProtocol spoofing."
-            );
-        }
-        return;
-    }
-
-    const artifact = resolveNativeArtifact();
-    if (!artifact) {
-        if (!silentIfIncomplete) {
-            phoenix.log.warn(
-                `No valid native library HTTPS URL + 64-char SHA-256 configured for ${phoenix.platform}-${settings.arch}. Set them in plugin settings.`
-            );
-        }
-        return;
-    }
-
-    const artifactKey = `${artifact.url}#${artifact.sha256}`;
-    if (nativeLibId !== null && loadedArtifactKey === artifactKey) {
-        return;
-    }
-
-    // If switching to a different native library mid-session, unhook the previous
-    // one first so ShadowHook allows the new library to install its detour.
-    if (nativeLibId !== null) {
-        try {
-            const reply = phoenix.native.call(nativeLibId, "vgb_unhook");
-            phoenix.log.debug("vgb_unhook reply:", reply);
-        } catch (err) {
-            phoenix.log.warn("Failed to unhook previous native library:", err);
-        }
-        nativeLibId = null;
-        loadedArtifactKey = null;
-    }
-
-    try {
-        const id = await phoenix.native.load(artifact.url, artifact.sha256);
-        if (unloaded) return;
-
-        // Record the id even if a newer request is queued, so that it can unhook this library.
-        nativeLibId = id;
-        loadedArtifactKey = artifactKey;
-        phoenix.log.info("Loaded native library, id =", nativeLibId);
-        syncNativeConfig();
-    } catch (err) {
-        if (unloaded) return;
-        phoenix.log.error("Failed to load native library:", err);
-    }
-}
+// ---------------------------------------------------------------------------
+// Lifecycle
+// ---------------------------------------------------------------------------
 
 async function init(): Promise<void> {
     try {
@@ -618,15 +544,23 @@ async function init(): Promise<void> {
         // Cache may not be populated yet; READY hook will also update locale.
     }
 
-    await loadNative();
+    if (unloaded) return;
+
+    if (!voiceHookActive) {
+        phoenix.ui.toast(t("unsupportedSunbird"));
+        return;
+    }
+
+    validateConfig();
 }
 
 phoenix.onUnload(() => {
     unloaded = true;
-    loadSeq++;
+    if (removeVoiceSendHook) {
+        removeVoiceSendHook();
+        removeVoiceSendHook = null;
+    }
     removeResponseHook();
-    nativeLibId = null;
-    loadedArtifactKey = null;
     lastReportedValue.clear();
 });
 

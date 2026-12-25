@@ -20,7 +20,7 @@ This repository lets Discord users in Brazil restore **Go Live** and **video cha
 | Client | Mod | Support | Details |
 | --- | --- | --- | --- |
 | [Discord Desktop](https://discord.com/download) (Electron) | [Vencord](https://vencord.dev/) | Full | [Vencord documentation](/vencord/docs/README.en.md) |
-| Discord Phoenix (native) | [Sunbird](https://sunbird.tools/) | Full *(all 6 desktop targets verified)* | [Sunbird documentation](/sunbird/docs/README.en.md) |
+| Discord Phoenix (native) | [Sunbird](https://sunbird.tools/) | Full *(requires [sunbird-tools/sunbird#1044](https://github.com/sunbird-tools/sunbird/pull/1044))* | [Sunbird documentation](/sunbird/docs/README.en.md) |
 | [Vesktop](https://vesktop.dev/) / [Browser](https://discord.com/app) | [Vencord](https://vencord.dev/) | Partial *(see [issue #1](https://github.com/caiostoduto/VideoGuardBypasser/issues/1))* | [Vencord documentation](/vencord/docs/README.en.md) |
 
 ## How it works
@@ -108,10 +108,10 @@ Sunbird natively supports GitHub Release plugin repositories (including automati
    caiostoduto/VideoGuardBypasser
    ```
 3. Find **video-guard-bypasser** in the catalog and click **Install**.
-4. Accept Sunbird's native-code permission prompt when asked — Sunbird automatically downloads, SHA-256 verifies, and caches the native library for your OS/CPU.
+4. Requires a Sunbird build with [sunbird-tools/sunbird#1044](https://github.com/sunbird-tools/sunbird/pull/1044) (`phoenix.voice.onSend`, permission: `gateway-send`).
 5. If you enabled the plugin mid-session and Go Live / camera is still blocked, restart Discord Phoenix once so the `2026-08-video-guard` experiment interception runs on startup.
 
-For building from source, local testing without HTTPS hosting, and Rust native library internals, see the [Sunbird documentation](/sunbird/docs/README.en.md).
+For local development and implementation details, see the [Sunbird documentation](/sunbird/docs/README.en.md).
 
 ## Settings
 
@@ -120,4 +120,4 @@ For building from source, local testing without HTTPS hosting, and Rust native l
 | **Subnets** | `190.98.192.0/18` | IPv4 ranges in CIDR notation, separated by spaces. |
 | **Port range** | `10000-20000` | Inclusive range in `min-max` format; both ports must be between `1024` and `65535`. |
 
-If either setting is invalid, the plugin shows an error notice and skips rewriting the address/port until fixed (no silent fallback). The Sunbird plugin includes additional settings (CPU architecture, custom native URL/SHA-256, and a hook status button) documented in the [Sunbird documentation](/sunbird/docs/README.en.md#settings).
+If either setting is invalid, the plugin shows an error notice and skips rewriting the address/port until fixed (no silent fallback). The Sunbird plugin also includes a hook status button documented in the [Sunbird documentation](/sunbird/docs/README.en.md#settings).

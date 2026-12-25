@@ -69,7 +69,7 @@ body:
     id: logs
     attributes:
       label: Logs / Saída (Output)
-      description: Cole a saída do instalador, logs do console no DevTools (Ctrl+Shift+I / Cmd+Option+I) ou o resultado do botão "Check native hook status" no Sunbird / Paste installer terminal output, DevTools console logs, or Sunbird's "Check native hook status" result.
+      description: Cole a saída do instalador, logs do console no DevTools (Ctrl+Shift+I / Cmd+Option+I) ou o resultado do botão "Check hook status" no Sunbird / Paste installer terminal output, DevTools console logs, or Sunbird's "Check hook status" result.
       render: text
 
   - type: checkboxes
