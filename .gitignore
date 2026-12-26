@@ -1,6 +1,5 @@
 # Build outputs
 /dist/
-/sunbird/native/target/
 
 # Dependencies
 node_modules/

@@ -41,19 +41,3 @@ jobs:
           '
           node --check /tmp/vgb-ci/video-guard-bypasser.js
           (cd /tmp/vgb-ci && sha256sum -c SHA256SUMS.txt)
-
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: sunbird/native
-
-      - name: Run native library tests
-        run: cargo test --manifest-path sunbird/native/Cargo.toml
-
-      - name: Build native cdylib & offline check binary
-        run: |
-          cargo build --manifest-path sunbird/native/Cargo.toml
-          cargo check --manifest-path sunbird/native/Cargo.toml --features offline --bins

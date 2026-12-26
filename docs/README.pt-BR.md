@@ -20,7 +20,7 @@ Este repositório permite que usuários do Discord restabeleçam os recursos **G
 | Cliente | Mod | Suporte | Detalhes |
 | --- | --- | --- | --- |
 | [Discord Desktop](https://discord.com/download) (Electron) | [Vencord](https://vencord.dev/) | Completo | [Documentação do Vencord](/vencord/docs/README.pt-BR.md) |
-| Discord Phoenix (nativo) | [Sunbird](https://sunbird.tools/) | Completo *(6 alvos desktop verificados)* | [Documentação do Sunbird](/sunbird/docs/README.pt-BR.md) |
+| Discord Phoenix (nativo) | [Sunbird](https://sunbird.tools/) | Completo *(requer [sunbird-tools/sunbird#1044](https://github.com/sunbird-tools/sunbird/pull/1044))* | [Documentação do Sunbird](/sunbird/docs/README.pt-BR.md) |
 | [Vesktop](https://vesktop.dev/) / [Navegador](https://discord.com/app) | [Vencord](https://vencord.dev/) | Parcial *(consulte a [issue #1](https://github.com/caiostoduto/VideoGuardBypasser/issues/1))* | [Documentação do Vencord](/vencord/docs/README.pt-BR.md) |
 
 ## Como funciona
@@ -108,10 +108,10 @@ O Sunbird tem suporte nativo a repositórios de plugins hospedados em GitHub Rel
    caiostoduto/VideoGuardBypasser
    ```
 3. Encontre **video-guard-bypasser** no catálogo e clique em **Install**.
-4. Aceite o aviso de código nativo do Sunbird quando solicitado — o Sunbird baixará, verificará o SHA-256 e armazenará em cache automaticamente a biblioteca nativa do seu sistema.
+4. Requer uma build do Sunbird com [sunbird-tools/sunbird#1044](https://github.com/sunbird-tools/sunbird/pull/1044) (`phoenix.voice.onSend`, permissão `gateway-send`).
 5. Caso tenha ativado o plugin no meio de uma sessão e a câmera/Go Live continue bloqueada, reinicie o Discord Phoenix uma vez para que a interceptação do experimento `2026-08-video-guard` ocorra na inicialização.
 
-Para compilação manual, testes locais sem hospedagem HTTPS e detalhes da biblioteca nativa em Rust, consulte a [documentação do Sunbird](/sunbird/docs/README.pt-BR.md).
+Para desenvolvimento local e detalhes técnicos, consulte a [documentação do Sunbird](/sunbird/docs/README.pt-BR.md).
 
 ## Configurações
 
@@ -120,4 +120,4 @@ Para compilação manual, testes locais sem hospedagem HTTPS e detalhes da bibli
 | **Subnets** | `190.98.192.0/18` | Faixas IPv4 em notação CIDR, separadas por espaços. |
 | **Port range** | `10000-20000` | Intervalo inclusivo no formato `mínimo-máximo`; ambas as portas devem estar entre `1024` e `65535`. |
 
-Caso alguma dessas opções seja configurada com um valor inválido, o plugin exibe um aviso de erro e não reescreve o endereço/porta até que a configuração seja corrigida. O plugin do Sunbird conta ainda com opções extras (arquitetura da CPU, URL/SHA-256 customizados e botão de status) detalhadas na [documentação do Sunbird](/sunbird/docs/README.pt-BR.md#configurações).
+Caso alguma dessas opções seja configurada com um valor inválido, o plugin exibe um aviso de erro e não reescreve o endereço/porta até que a configuração seja corrigida. O plugin do Sunbird conta ainda com um botão de status detalhado na [documentação do Sunbird](/sunbird/docs/README.pt-BR.md#configurações).

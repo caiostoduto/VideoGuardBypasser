@@ -15,7 +15,7 @@ body:
       label: Área / Area
       options:
         - Plugin Vencord / Vencord plugin
-        - Plugin Sunbird / biblioteca nativa (native library)
+        - Plugin Sunbird (Discord Phoenix)
         - Instalador / Installer (install.sh / install.ps1)
         - Documentação / Documentation
         - Geral / General

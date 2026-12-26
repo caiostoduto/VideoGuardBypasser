@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.0.0)"
+        description: "Release tag (e.g. v2.0.0)"
         required: true
         type: string
       draft:
@@ -17,77 +17,7 @@ permissions:
   contents: write
 
 jobs:
-  build-native:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macos-arm64
-            os: macos-15
-            target: aarch64-apple-darwin
-            src: libvideo_guard_bypasser_native.dylib
-            asset: video-guard-bypasser-macos-arm64.dylib
-          - name: macos-x86_64
-            os: macos-15
-            target: x86_64-apple-darwin
-            src: libvideo_guard_bypasser_native.dylib
-            asset: video-guard-bypasser-macos-x86_64.dylib
-          - name: linux-x86_64
-            os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            src: libvideo_guard_bypasser_native.so
-            asset: video-guard-bypasser-linux-x86_64.so
-          - name: linux-arm64
-            os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            src: libvideo_guard_bypasser_native.so
-            asset: video-guard-bypasser-linux-arm64.so
-          - name: windows-x86_64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            src: video_guard_bypasser_native.dll
-            asset: video-guard-bypasser-windows-x86_64.dll
-          - name: windows-arm64
-            os: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            src: video_guard_bypasser_native.dll
-            asset: video-guard-bypasser-windows-arm64.dll
-
-    runs-on: ${{ matrix.os }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: sunbird/native
-          key: ${{ matrix.name }}
-
-      - name: Build native cdylib (${{ matrix.name }})
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "12.0"
-        run: cargo build --release --manifest-path sunbird/native/Cargo.toml --target ${{ matrix.target }}
-
-      - name: Stage native binary
-        shell: bash
-        run: |
-          mkdir -p staged
-          cp "sunbird/native/target/${{ matrix.target }}/release/${{ matrix.src }}" "staged/${{ matrix.asset }}"
-
-      - name: Upload native artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: native-${{ matrix.name }}
-          path: staged/${{ matrix.asset }}
-
   release:
-    needs: build-native
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -98,20 +28,11 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Download native artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: native-*
-          path: native-artifacts
-          merge-multiple: true
-
       - name: Package release assets
         run: |
           node scripts/build-release.ts \
             --tag "${{ inputs.tag }}" \
             --repo "${{ github.repository }}" \
-            --native-dir native-artifacts \
-            --require-native \
             --out dist
 
       - name: Validate packaged assets
